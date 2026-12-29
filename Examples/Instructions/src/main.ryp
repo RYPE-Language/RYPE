@@ -1,0 +1,29 @@
+struct Operand( {
+    var i32 value;
+})
+
+struct Instruction( {
+    var u8 opcode;
+    var Operand operand;
+})
+
+struct Program( {
+    var [Instruction; 2] code;
+})
+
+publ func main( {
+    var Instruction add = Instruction { opcode: 1, operand: Operand { value: 20 } };
+    var Program program = Program { code: [add, add] };
+    // Each slot gets its own instruction and nested operand.
+    program.code[1].operand.value = 22;
+
+    var int total = 0;
+    var int pc = 0;
+    while pc < Func("len", program.code) {
+        if program.code[pc].opcode == 1 {
+            total = total + program.code[pc].operand.value;
+        }
+        pc = pc + 1;
+    }
+    return total;
+})

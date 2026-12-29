@@ -1,0 +1,115 @@
+using RYPE.analysis.identity::true;
+using RYPE.analysis.loans::true;
+using RYPE.backend.values::true;
+using RYPE.core.state::true;
+using RYPE.frontend.expressions::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+
+func Call( {
+    glob VariantGroups;
+    glob WriteTarget;
+    glob Loans;
+    glob Returns;
+    glob ExprType;
+    glob ExpectedType;
+    glob NativeLeaf;
+    glob KnownInt;
+    glob ParamRefs;
+    glob Offset;
+    glob Owner;
+    glob Target;
+    glob Arity;
+    glob Token;
+    glob Kind;
+    var string name;
+    var string key;
+    var string target;
+    var string args;
+    var string value;
+    var int count;
+    var int expected;
+    WriteTarget = 0;
+    Func("Expect", "Func");
+    Func("Expect", "(");
+    if Kind != "string" {
+        Func("Error", "Func requires a quoted function name");
+    }
+    var int at = Offset;
+    name = Func("slice", Token, 1, Func("len", Token) - 1);
+    key = name;
+    args = "";
+    if Owner != "" {
+        key = Func("cat", "@", Owner, ".", name);
+        if Func("lookup", Target, key) != NILE {
+            args = "self";
+        } else {
+            key = name;
+        }
+    }
+    target = Func("lookup", Target, key);
+    if NativeLeaf and not (target is type(string, "bi_len", "bi_byte", "bi_parseDigits", "bi_sizeof", "bi_int", "bi_slice")) {
+        NativeLeaf = 0;
+    }
+    if target == NILE or Func("byte", name, 0) == 64 {
+        Func("ErrorAt", at, Func("cat", "unknown function '", name, "' (check using imports)"));
+    }
+    expected = Func("lookup", Arity, key);
+    if Func("slice", target, 0, 3) != "bi_" {
+        Func("RequireImport", target, at);
+        Func("depend", target);
+        if VariantGroups != NILE and args != "self" { Func("VariantCall", target); }
+    }
+    Func("Next");
+    count = 0;
+    var any outerLoans = Loans;
+    var string outerType = ExpectedType;
+    var any refs = Func("lookup", ParamRefs, target);
+    while Func("Accept", ",") {
+        var string ty;
+        if refs != NILE {
+            ty = Func("lookup", refs, Func("str", count));
+        }
+        if ty != NILE {
+            value = Func("Borrow", ty);
+        } else {
+            ExpectedType = NILE;
+            if refs != NILE {
+                ExpectedType = Func("lookup", refs, Func("cat", ":", count));
+                WriteTarget = Func("lookup", refs, Func("cat", "!", count));
+            }
+            if count == 0 and target is type(string, "bi_fill", "bi_copy", "bi_free", "bi_resize", "bi_put") {
+                WriteTarget = 1;
+            }
+            value = Func("Expr", 1);
+            WriteTarget = 0;
+        }
+        if args != "" or expected == -1 {
+            args = Func("cat", args, ",");
+        }
+        if expected == -1 {
+            value = Func("cat", "bi_str(", value, ")");
+        }
+        args = Func("cat", args, value);
+        count = count + 1;
+    }
+    if expected == -1 {
+        args = Func("cat", count, args);
+    } else {
+        if expected != count {
+            Func("ErrorAt", at, Func("cat", "'", name, "' expects ", expected, " argument(s), got ", count));
+        }
+    }
+    Func("Expect", ")");
+    Loans = outerLoans;
+    ExpectedType = outerType;
+    // These return a signed word or NILE, even for arbitrary input. Set
+    // the flag after parsing the arguments, which may be nested calls.
+    KnownInt = target is type(string, "bi_len", "bi_byte", "bi_parseDigits", "bi_sizeof", "bi_int");
+    ExprType = Func("lookup", Returns, target);
+    if ExprType == NILE { ExprType = "any"; }
+    if KnownInt { ExprType = "int"; }
+    if target is type(string, "bi_slice", "bi_str", "bi_cat", "bi_arg") { ExprType = "string"; }
+    if target == "bi_print" { ExprType = "void"; }
+    return Func("Temp", Func("cat", target, "(", args, ")"));
+})

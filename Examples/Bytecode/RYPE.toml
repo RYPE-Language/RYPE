@@ -1,0 +1,6 @@
+[RYPE]
+Project = "BytecodeExample"
+Version = "0.1.0"
+
+[dependencies]
+Bytecode = "../../Bytecode"

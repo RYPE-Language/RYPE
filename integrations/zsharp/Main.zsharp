@@ -1,0 +1,13 @@
+zsharp = type.script
+
+noticed room Main[] (
+    import c:rype_bridge.C.Rype():
+
+    noticed brain Start[] (
+        number Total = Function.call(c:C.Rype:Add[20, 22]):
+        text Message = Function.call(c:C.Rype:Greeting["RYPE"]):
+        Print(Total):
+        Print(Message):
+        Print(Function.call(c:C.Rype:Divide[1, 0])):
+    )
+)

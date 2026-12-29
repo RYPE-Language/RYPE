@@ -1,0 +1,178 @@
+using RYPE.analysis.loans::true;
+using RYPE.backend.values::true;
+using RYPE.core.state::true;
+using RYPE.frontend.expressions::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+using RYPE.frontend.variants::true;
+
+// Built-in scalar names map directly to the runtime's checked conversions.
+func Scalar(var string ty {
+    return ty is type(string, "int", "string", "any", "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64");
+})
+
+func ReservedType(var string name {
+    return Func("Scalar", name) or name is type(string, "buffer", "ptr", "Result", "void", "str32", "uint32");
+})
+
+// An array signature can precede the declaration of its element type. Reserve
+// the ID here, then still resolve the declaration and imports on pass two.
+func RecordId(var string name {
+    glob Records;
+    var string key = Func("cat", "#id:", name);
+    var int id = Func("lookup", Records, key);
+    if id == NILE {
+        id = Func("lookup", Records, "#next");
+        if id == NILE { id = 1; }
+        Func("put", Records, "#next", id + 1);
+        Func("put", Records, key, id);
+    }
+    return id;
+})
+
+func TypeName( {
+    glob Token;
+    glob Kind;
+    glob Offset;
+    glob Pass;
+    glob Records;
+    glob Arrays;
+    var int at = Offset;
+    var string ty;
+    if Func("Accept", "&") {
+        var string prefix = "&";
+        if Func("Accept", "mut") {
+            prefix = "&mut ";
+        }
+        ty = Func("TypeName");
+        if Func("IsRef", ty) {
+            Func("ErrorAt", at, "nested references are unsupported");
+        }
+        return Func("cat", prefix, ty);
+    }
+    if Func("Accept", "[") {
+        var string element = Func("TypeName");
+        if Func("IsRef", element) or Func("byte", element, 0) == 91 {
+            Func("ErrorAt", at, "expected a scalar, struct or enum as array element type");
+        }
+        if element == "uint32" { element = "u32"; }
+        if element == "str32" { Func("ErrorAt", at, "use string for an array of strings"); }
+        Func("Expect", ";");
+        var int count = Func("int", Token);
+        if Kind != "number" or count == NILE or count > 4294967295 {
+            Func("Error", "array length must be a nonnegative 32-bit integer literal");
+        }
+        Func("Next");
+        Func("Expect", "]");
+        ty = Func("cat", "[", element, ";", count, "]");
+        if Func("lookup", Arrays, ty) == NILE {
+            var any shape = Func("table");
+            Func("put", shape, "size", count);
+            Func("put", shape, "type", element);
+            var string tag = Func("cat", "RA_", element);
+            if not Func("Scalar", element) {
+                tag = Func("cat", "RA_any+", Func("RecordId", element));
+            }
+            Func("put", shape, "args", Func("cat", tag, ",", count));
+            Func("put", Arrays, ty, shape);
+        }
+        return ty;
+    }
+    ty = Func("Identifier");
+    if ty == "Result" and Func("Accept", "<") {
+        return Func("ResultType");
+    }
+    if ty == "u32" {
+        if Func("Accept", "string") {
+            return "str32";
+        }
+        if Func("Accept", "int") {
+            return "uint32";
+        }
+        if Func("Accept", "any") {
+            return "any";
+        }
+    }
+    if Func("Scalar", ty) {
+        return ty;
+    }
+    if Pass == 2 {
+        if Func("lookup", Records, ty) == NILE {
+            Func("ErrorAt", at, Func("cat", "expected int, string, or another known type, found '", ty, "'"));
+        }
+        Func("RequireImport", Func("cat", "rt_", ty), at);
+    }
+    return ty;
+})
+
+func ExpectedExpr(var string ty {
+    glob WideLiteral;
+    glob ExpectedType;
+    var string outer = ExpectedType;
+    var int previous = WideLiteral;
+    ExpectedType = ty;
+    WideLiteral = ty == "u64";
+    var string value = Func("Expr", 1);
+    WideLiteral = previous;
+    ExpectedType = outer;
+    return value;
+})
+
+func IntegerType(var string ty {
+    return ty is type(string, "int", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "uint32", "u64");
+})
+
+// Known types must agree. Narrowing and dynamic values still use RYPE's
+// checked runtime conversions and can yield NILE.
+func CheckType(var string ty, actual, var int at {
+    if actual != "void" {
+        if ty == actual or ty == "any" or actual == "any" or actual == "NILE" { return; }
+        if Func("IntegerType", ty) and Func("IntegerType", actual) { return; }
+        if ty == "f32" or ty == "f64" {
+            if actual == "f32" or actual == "f64" or Func("IntegerType", actual) { return; }
+        }
+        if (ty == "string" or ty == "str32") and (actual == "string" or actual == "str32") { return; }
+    }
+    Func("ErrorAt", at, Func("cat", "expected ", ty, ", found ", actual));
+})
+
+func CheckedValue(var string ty {
+    glob Offset;
+    glob ExprType;
+    var int at = Offset;
+    var string code = Func("TypedValue", ty);
+    Func("CheckType", ty, ExprType, at);
+    return code;
+})
+
+func TypedValue(var string ty {
+    glob KnownInt;
+    glob ExprType;
+    glob Arrays;
+    glob Token;
+    var any shape = Func("lookup", Arrays, ty);
+    if shape != NILE and Func("Accept", "[") {
+        var int count = 0;
+        var string args = Func("lookup", shape, "args");
+        while Token != "]" {
+            var string item = Func("ExpectedExpr", Func("lookup", shape, "type"));
+            args = Func("cat", args, ",", item);
+            count = count + 1;
+            if Token != "]" {
+                Func("Expect", ",");
+            }
+        }
+        if count != Func("lookup", shape, "size") {
+            Func("Error", "array literal length does not match its type");
+        }
+        Func("Next");
+        ExprType = ty;
+        KnownInt = 0;
+        return Func("cat", "r_array_init(", args, ")");
+    }
+    var string value = Func("ExpectedExpr", ty);
+    if KnownInt and (ty == "int" or ty == "i64") {
+        return value;
+    }
+    return Func("Cast", ty, value);
+})

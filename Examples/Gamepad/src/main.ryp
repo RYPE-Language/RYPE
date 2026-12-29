@@ -1,0 +1,37 @@
+using RYPE.gamepad.controller::true;
+
+// This console program only polls. Keep SDL's event queues out of the loop.
+extern func JoystickEvents(var bool enabled -> void) from "SDL3" as "SDL_SetJoystickEventsEnabled";
+extern func GamepadEvents(var bool enabled -> void) from "SDL3" as "SDL_SetGamepadEventsEnabled";
+extern func WaitMs(var u32 ms -> void) from "SDL3" as "SDL_Delay";
+
+publ func main( {
+    var bool ready = Func("Gamepad.Init");
+    if ready is NILE { return "SDL3 unavailable"; }
+    if not ready { return "Gamepad initialization failed"; }
+
+    Func("JoystickEvents", false);
+    Func("GamepadEvents", false);
+    var int samples = Func("arg", 0);
+    if samples is NILE or samples < 1 { samples = 1; }
+    var u32 pad;
+    while samples > 0 {
+        Func("Gamepad.Update");
+        pad = Func("Gamepad.Refresh", pad, 0);
+        if pad {
+            scope {
+                Func("print", Func("cat", Func("Gamepad.Family", pad),
+                    "  South (", Func("Gamepad.Label", pad, PadSouth), ") ", Func("Gamepad.Button", pad, PadSouth),
+                    "  Left X ", Func("Gamepad.Axis", pad, PadLeftX),
+                    "  Right trigger ", Func("Gamepad.Axis", pad, PadRightTrigger)));
+            }
+        } else {
+            Func("print", "No gamepad connected");
+        }
+        samples = samples - 1;
+        if samples > 0 { Func("WaitMs", 100); }
+    }
+
+    Func("Gamepad.Close", pad);
+    Func("Gamepad.Quit");
+})

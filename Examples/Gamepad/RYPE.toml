@@ -1,0 +1,6 @@
+[RYPE]
+Project = "GamepadExample"
+Version = "0.1.0"
+
+[dependencies]
+Gamepad = "rype:gamepad"

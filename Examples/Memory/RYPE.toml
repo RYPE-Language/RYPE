@@ -1,0 +1,4 @@
+[RYPE]
+Project = "Memory"
+Version = "0.1.0"
+Description = "Build a binary packet and optionally verify it on disk."

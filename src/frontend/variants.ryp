@@ -1,0 +1,263 @@
+using RYPE.analysis.bindings::true;
+using RYPE.analysis.identity::true;
+using RYPE.analysis.loans::true;
+using RYPE.backend.values::true;
+using RYPE.core.state::true;
+using RYPE.frontend.expressions::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+using RYPE.frontend.statements::true;
+using RYPE.frontend.types::true;
+
+// Inline and boxed values share one type ID and the same arm ordering.
+func VariantType(var string name {
+    glob Records;
+    glob UsesVariants;
+    UsesVariants = 1;
+    var any shape = Func("table");
+    Func("put", Records, name, shape);
+    Func("put", shape, "#id", Func("RecordId", name));
+    Func("put", shape, "#size", 2);
+    Func("put", shape, "#enum", 1);
+    Func("put", shape, "#count", 0);
+    return shape;
+})
+
+func AddVariant(var any shape, var string name, payload, var int at {
+    if name == "_" or Func("lookup", shape, name) != NILE {
+        Func("ErrorAt", at, "duplicate or reserved enum variant");
+    }
+    if Func("IsRef", payload) {
+        Func("ErrorAt", at, "references cannot be stored in a variant");
+    }
+    var int tag = Func("lookup", shape, "#count");
+    Func("put", shape, name, tag);
+    Func("put", shape, Func("str", tag), name);
+    Func("put", shape, Func("cat", ":", name), payload);
+    Func("put", shape, "#count", tag + 1);
+})
+
+func EnumDecl( {
+    glob Records;
+    glob Pass;
+    glob Token;
+    glob Offset;
+    var int at = Offset;
+    var string name = Func("Identifier");
+    var any shape;
+    if Pass == 1 {
+        if Func("ReservedType", name) or Func("lookup", Records, name) != NILE {
+            Func("ErrorAt", at, "duplicate enum or reserved type name");
+        }
+        shape = Func("VariantType", name);
+        Func("Definition", Func("cat", "rt_", name));
+    }
+    Func("Expect", "(");
+    Func("Expect", "{");
+    if Token == "}" { Func("Error", "an enum requires at least one variant"); }
+    while Token != "}" {
+        at = Offset;
+        var string item = Func("Identifier");
+        var string payload = "void";
+        if Func("Accept", "(") {
+            payload = Func("TypeName");
+            Func("Expect", ")");
+        }
+        if Pass == 1 { Func("AddVariant", shape, item, payload, at); }
+        if Token != "}" and not Func("Accept", ";") { Func("Expect", ","); }
+    }
+    Func("Next");
+    Func("Expect", ")");
+})
+
+// Each concrete Result has its own nominal identity. Split a closing >>
+// only in type context, leaving the shift operator untouched in expressions.
+func ResultType( {
+    glob Records;
+    glob Token;
+    glob Offset;
+    var int at = Offset;
+    var string ok = Func("TypeName");
+    Func("Expect", ",");
+    var string err = Func("TypeName");
+    if Token == ">>" {
+        Token = ">";
+        Offset = Offset + 1;
+    } else {
+        Func("Expect", ">");
+    }
+    var string name = Func("cat", "Result<", ok, ",", err, ">");
+    if Func("lookup", Records, name) == NILE {
+        var any shape = Func("VariantType", name);
+        Func("put", shape, "#result", 1);
+        Func("AddVariant", shape, "Ok", ok, at);
+        Func("AddVariant", shape, "Err", err, at);
+    }
+    return name;
+})
+
+func ResultContext(var int at {
+    glob ExpectedType;
+    glob Records;
+    if not Func("lookup", Func("lookup", Records, ExpectedType), "#result") {
+        Func("ErrorAt", at, "Ok and Err require a typed Result context");
+    }
+    return ExpectedType;
+})
+
+// On success expose the typed value. On failure preserve the error, even
+// when the caller's Result has a different success type or leaves a scope.
+func Propagate(var string value {
+    glob Records;
+    glob ReturnType;
+    glob ExprType;
+    glob KnownInt;
+    var any source = Func("lookup", Records, ExprType);
+    var any target = Func("lookup", Records, ReturnType);
+    if not Func("lookup", source, "#result") or not Func("lookup", target, "#result") {
+        Func("Error", "? requires a Result value and a Result return type");
+    }
+    if Func("lookup", source, ":Err") != Func("lookup", target, ":Err") {
+        Func("Error", "? requires matching error types");
+    }
+    Func("Next");
+    value = Func("Temp", value);
+    var string tag = Func("Temp", Func("cat", "r_variant_tag(", value, ")"));
+    Func("emit", Func("cat", "if(", tag, ".tag!=R_NUM)r_panic(\"? received NILE\");\nif(", tag, ".n){\n"));
+    var string failed = value;
+    if ReturnType != ExprType {
+        failed = Func("Temp", Func("cat", "r_make_variant(", Func("VariantSite"), ",", Func("lookup", target, "#id"), ",1,r_variant_payload(", value, "))"));
+    }
+    Func("EmitReturn", failed);
+    Func("emit", "}\n");
+    ExprType = Func("lookup", source, ":Ok");
+    KnownInt = 0;
+    return Func("Temp", Func("Cast", ExprType, Func("cat", "r_variant_payload(", value, ")")));
+})
+
+func ConstructVariant(var string ty, item, var int at {
+    glob Records;
+    glob NativeLeaf;
+    glob ExprType;
+    glob KnownInt;
+    glob Token;
+    var any shape = Func("lookup", Records, ty);
+    if not Func("lookup", shape, "#enum") {
+        Func("ErrorAt", at, "expected an enum type or a typed Result context");
+    }
+    Func("RequireImport", Func("cat", "rt_", ty), at);
+    var int tag = Func("lookup", shape, item);
+    if tag == NILE {
+        Func("ErrorAt", at, Func("cat", "unknown variant '", item, "' for ", ty));
+    }
+    var string payload = Func("lookup", shape, Func("cat", ":", item));
+    NativeLeaf = 0;
+    var string value = "r_nil()";
+    if payload != "void" {
+        Func("Expect", "(");
+        value = Func("CheckedValue", payload);
+        Func("Expect", ")");
+    } else if Token == "(" {
+        Func("Error", "this variant has no payload");
+    }
+    ExprType = ty;
+    KnownInt = 0;
+    return Func("Temp", Func("cat", "r_make_variant(", Func("VariantSite"), ",", Func("lookup", shape, "#id"), ",", tag, ",", value, ")"));
+})
+
+// An if chain keeps break and continue attached to the surrounding loop.
+// Evaluate the subject just once, even when it is a function call.
+func MatchStatement( {
+    glob ExprType;
+    glob Records;
+    glob Offset;
+    glob Token;
+    glob Names;
+    glob Types;
+    glob TempId;
+    var int at = Offset;
+    var string subject = Func("Temp", Func("Expr", 1));
+    var string ty = ExprType;
+    var any shape = Func("lookup", Records, ty);
+    if not Func("lookup", shape, "#enum") {
+        Func("ErrorAt", at, "match requires a typed enum or Result");
+    }
+    Func("RequireImport", Func("cat", "rt_", ty), at);
+    var string tag = Func("Temp", Func("cat", "r_variant_tag(", subject, ")"));
+    var any seen = Func("table");
+    var int first = 1;
+    var int fallback = 0;
+    var int complete = 1;
+    Func("Expect", "{");
+    while Token != "}" {
+        if fallback { Func("Error", "wildcard must be the last match arm"); }
+        var int arm = Offset;
+        var string binding;
+        var string payload;
+        var string condition;
+        if Func("Accept", "_") {
+            fallback = 1;
+            condition = "1";
+        } else if Func("Accept", "NILE") {
+            if Func("lookup", seen, "NILE") { Func("ErrorAt", arm, "duplicate match arm"); }
+            Func("put", seen, "NILE", 1);
+            condition = Func("cat", tag, ".tag==R_NIL");
+        } else {
+            var string item = Func("Identifier");
+            if Func("Accept", ":") {
+                Func("Expect", ":");
+                if item != ty and not (item == "Result" and Func("lookup", shape, "#result")) {
+                    Func("ErrorAt", arm, "match arm belongs to a different enum");
+                }
+                item = Func("Identifier");
+            }
+            var int index = Func("lookup", shape, item);
+            if index == NILE { Func("ErrorAt", arm, Func("cat", "unknown variant '", item, "' for ", ty)); }
+            if Func("lookup", seen, item) { Func("ErrorAt", arm, "duplicate match arm"); }
+            Func("put", seen, item, 1);
+            condition = Func("cat", tag, ".tag==R_NUM&&", tag, ".n==", index);
+            payload = Func("lookup", shape, Func("cat", ":", item));
+            if payload != "void" {
+                Func("Expect", "(");
+                binding = Func("Identifier");
+                Func("Expect", ")");
+            }
+        }
+        Func("Expect", "=>");
+        if not first { Func("emit", "else "); }
+        if not fallback or first { Func("emit", Func("cat", "if(", condition, ")")); }
+        first = 0;
+        Func("emit", "{\n");
+        var any outerNames = Names;
+        var any outerTypes = Types;
+        Names = Func("table");
+        Types = Func("table");
+        Func("put", Names, "", outerNames);
+        Func("put", Types, "", outerTypes);
+        if binding != NILE and binding != "_" {
+            var string dst = Func("cat", "v_", TempId);
+            TempId = TempId + 1;
+            Func("Bind", binding, dst, payload, arm);
+            var string value = Func("Cast", payload, Func("cat", "r_variant_payload(", subject, ")"));
+            Func("emit", Func("cat", "V ", dst, "=", value, ";\n"));
+        }
+        if not Func("Block", 0) { complete = 0; }
+        Names = outerNames;
+        Types = outerTypes;
+        Func("emit", "}\n");
+        Func("Accept", ",");
+    }
+    if not fallback {
+        var int i = 0;
+        while i < Func("lookup", shape, "#count") {
+            var string missing = Func("lookup", shape, Func("str", i));
+            if not Func("lookup", seen, missing) {
+                Func("ErrorAt", at, Func("cat", "non-exhaustive match, missing ", missing));
+            }
+            i = i + 1;
+        }
+        Func("emit", "else {r_panic(\"match received an invalid or NILE value\");}\n");
+    }
+    Func("Next");
+    return complete;
+})

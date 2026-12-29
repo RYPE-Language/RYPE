@@ -1,0 +1,126 @@
+{
+  "name": "RYPE",
+  "scopeName": "source.rype",
+  "patterns": [
+    { "name": "comment.line.double-slash.rype", "match": "//.*$" },
+    {
+      "match": "\\b(using)\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)+)\\s*(::)\\s*(true|false)\\s*;",
+      "captures": {
+        "1": { "name": "keyword.control.import.rype" },
+        "2": { "name": "entity.name.namespace.rype" },
+        "3": { "name": "keyword.operator.scope.rype" },
+        "4": { "name": "constant.language.rype" }
+      }
+    },
+    {
+      "match": "\\b(class)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "storage.type.class.rype" },
+        "2": { "name": "entity.name.type.class.rype" }
+      }
+    },
+    {
+      "match": "\\b(struct)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "storage.type.struct.rype" },
+        "2": { "name": "entity.name.type.struct.rype" }
+      }
+    },
+    {
+      "match": "\\b(enum)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "storage.type.enum.rype" },
+        "2": { "name": "entity.name.type.enum.rype" }
+      }
+    },
+    {
+      "match": "\\b([A-Za-z_]\\w*)\\s*(::)\\s*([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "entity.name.type.enum.rype" },
+        "2": { "name": "keyword.operator.scope.rype" },
+        "3": { "name": "constant.other.enum.rype" }
+      }
+    },
+    {
+      "name": "meta.function.native.rype",
+      "begin": "\\b(native|extern)\\s+(func)\\s+([A-Za-z_]\\w*)",
+      "beginCaptures": {
+        "1": { "name": "storage.modifier.rype" },
+        "2": { "name": "storage.type.function.rype" },
+        "3": { "name": "entity.name.function.rype" }
+      },
+      "end": "(?=[{};)]|\\b(?:publ|func|class|struct|enum|extern)\\b)",
+      "patterns": [
+        { "name": "comment.line.double-slash.rype", "match": "//.*$" },
+        { "name": "storage.modifier.rype", "match": "\\bvar\\b" },
+        { "name": "storage.type.rype", "match": "\\b(int|[iu](?:8|16|32|64)|f(?:32|64)|bool|ptr|buffer|string|void)\\b" },
+        { "name": "keyword.operator.return-type.rype", "match": "->" }
+      ]
+    },
+    {
+      "match": "\\b(func)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "storage.type.function.rype" },
+        "2": { "name": "entity.name.function.rype" }
+      }
+    },
+    {
+      "match": "\\b(Func)\\s*(\\()\\s*(\")(alloc|resize|free|fill|copy|sizeof|readBytes|writeBytes|byte|len|parseDigits)(\")",
+      "captures": {
+        "1": { "name": "support.function.rype" },
+        "2": { "name": "punctuation.section.group.begin.rype" },
+        "3": { "name": "punctuation.definition.string.begin.rype" },
+        "4": { "name": "support.function.builtin.rype" },
+        "5": { "name": "punctuation.definition.string.end.rype" }
+      }
+    },
+    {
+      "match": "\\b(Func)\\s*(\\()\\s*(\")([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?)(\")",
+      "captures": {
+        "1": { "name": "support.function.rype" },
+        "2": { "name": "punctuation.section.group.begin.rype" },
+        "3": { "name": "punctuation.definition.string.begin.rype" },
+        "4": { "name": "entity.name.function.rype" },
+        "5": { "name": "punctuation.definition.string.end.rype" }
+      }
+    },
+    {
+      "name": "string.quoted.double.rype",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.rype" }]
+    },
+    {
+      "match": "(\\[)\\s*([A-Za-z_]\\w*)\\s*(;)\\s*([0-9]+)\\s*(\\])",
+      "captures": {
+        "1": { "name": "punctuation.definition.array.begin.rype" },
+        "2": { "name": "storage.type.rype" },
+        "3": { "name": "punctuation.separator.rype" },
+        "4": { "name": "constant.numeric.rype" },
+        "5": { "name": "punctuation.definition.array.end.rype" }
+      }
+    },
+    {
+      "match": "(&)\\s*(mut)\\b",
+      "captures": {
+        "1": { "name": "keyword.operator.reference.rype" },
+        "2": { "name": "storage.modifier.rype" }
+      }
+    },
+    {
+      "match": "(\\.)\\s*([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "punctuation.accessor.rype" },
+        "2": { "name": "variable.other.member.rype" }
+      }
+    },
+    { "name": "keyword.control.rype", "match": "\\b(if|else|while|break|continue|return|scope|match)\\b" },
+    { "name": "storage.modifier.rype", "match": "\\b(publ|glob|var|const|mut)\\b" },
+    { "name": "storage.type.rype", "match": "\\b(int|[iu](?:8|16|32|64)|f(?:32|64)|bool|string|any|void|Result)\\b" },
+    { "name": "constant.other.enum.rype", "match": "\\b(?:Ok|Err)\\b(?=\\s*\\()" },
+    { "name": "constant.language.rype", "match": "\\b(NILE|SPACE|true|false)\\b" },
+    { "name": "constant.numeric.rype", "match": "\\b(?:0[xX][0-9a-fA-F]+|0[bB][01]+|[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\\b" },
+    { "name": "support.function.rype", "match": "\\b(Func|type|get)\\b" },
+    { "name": "keyword.operator.rype", "match": "\\b(is|and|or|not|from|as|after|allchar|char1)\\b|->|=>|::|[=!<>]=|<<|>>|[-=<>+*/%&|^~?]" }
+  ]
+}

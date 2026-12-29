@@ -1,0 +1,162 @@
+using RYPE.core.state::true;
+
+// A name can be many tokens behind the cursor by the time a check fails.
+func ErrorAt(var int at, var string message {
+    glob File;
+    Func("fail", File, at, message);
+})
+
+func Error(var string message {
+    glob Offset;
+    Func("ErrorAt", Offset, message);
+})
+
+func Letter(var int c {
+    return c == 95 or (c >= 65 and c <= 90) or (c >= 97 and c <= 122);
+})
+
+func Decimal(var int c {
+    return c >= 48 and c <= 57;
+})
+
+// Tokens are slices into the current source, never copies of its bytes.
+func Next( {
+    glob Source;
+    glob Offset;
+    glob Cursor;
+    glob Kind;
+    glob Token;
+    var int c;
+    var int d;
+    var int size;
+    size = Func("len", Source);
+    c = Func("byte", Source, Cursor);
+    while c == 32 or c == 9 or c == 10 or c == 13 or (c == 47 and Func("byte", Source, Cursor + 1) == 47) {
+        if c == 47 {
+            while Cursor < size and Func("byte", Source, Cursor) != 10 {
+                Cursor = Cursor + 1;
+            }
+        } else {
+            Cursor = Cursor + 1;
+        }
+        c = Func("byte", Source, Cursor);
+    }
+    Offset = Cursor;
+    if Cursor >= size {
+        Kind = "end";
+        Token = "";
+        return;
+    }
+    Cursor = Cursor + 1;
+    d = Func("byte", Source, Cursor);
+    Kind = "symbol";
+    if Func("Letter", c) {
+        Kind = "name";
+        while Func("Letter", d) or Func("Decimal", d) {
+            Cursor = Cursor + 1;
+            d = Func("byte", Source, Cursor);
+        }
+    }
+    if Func("Decimal", c) {
+        Kind = "number";
+        if c == 48 and (d == 120 or d == 88 or d == 98 or d == 66) {
+            Cursor = Cursor + 1;
+            Kind = "hex";
+            if d == 98 or d == 66 {
+                Kind = "bits";
+            }
+            d = Func("byte", Source, Cursor);
+            while Func("Decimal", d) or (d >= 65 and d <= 70) or (d >= 97 and d <= 102) {
+                Cursor = Cursor + 1;
+                d = Func("byte", Source, Cursor);
+            }
+            Token = Func("slice", Source, Offset, Cursor);
+            return;
+        }
+        while Func("Decimal", d) {
+            Cursor = Cursor + 1;
+            d = Func("byte", Source, Cursor);
+        }
+        if d == 46 and Func("Decimal", Func("byte", Source, Cursor + 1)) {
+            Kind = "float";
+            Cursor = Cursor + 1;
+            while Func("Decimal", Func("byte", Source, Cursor)) {
+                Cursor = Cursor + 1;
+            }
+            d = Func("byte", Source, Cursor);
+        }
+        if d == 69 or d == 101 {
+            Kind = "float";
+            Cursor = Cursor + 1;
+            d = Func("byte", Source, Cursor);
+            if d == 45 or d == 43 {
+                Cursor = Cursor + 1;
+            }
+            if not Func("Decimal", Func("byte", Source, Cursor)) {
+                Func("Error", "missing decimal exponent");
+            }
+            while Func("Decimal", Func("byte", Source, Cursor)) {
+                Cursor = Cursor + 1;
+            }
+        }
+    }
+    if c == 34 {
+        Kind = "string";
+        while d != 34 {
+            if Cursor >= size or d < 32 {
+                Func("Error", "unterminated string or control character in string");
+            }
+            if d == 92 {
+                Cursor = Cursor + 1;
+                d = Func("byte", Source, Cursor);
+                if d != 92 and d != 34 and d != 110 and d != 114 and d != 116 {
+                    Func("Error", "unsupported escape sequence");
+                }
+            }
+            Cursor = Cursor + 1;
+            d = Func("byte", Source, Cursor);
+        }
+        Cursor = Cursor + 1;
+    }
+    if (c == 45 or c == 61) and d == 62 {
+        Cursor = Cursor + 1;
+    }
+    if (c == 33 or c == 61 or c == 60 or c == 62) and d == 61 {
+        Cursor = Cursor + 1;
+    }
+    if (c == 60 or c == 62) and c == d {
+        Cursor = Cursor + 1;
+    }
+    Token = Func("slice", Source, Offset, Cursor);
+})
+
+func Accept(var string expected {
+    glob Token;
+    if Token != expected {
+        return 0;
+    }
+    Func("Next");
+    return 1;
+})
+
+func Expect(var string expected {
+    glob Token;
+    if not Func("Accept", expected) {
+        Func("Error", Func("cat", "expected '", expected, "', found '", Token, "'"));
+    }
+})
+
+func Identifier( {
+    glob Token;
+    glob Kind;
+    var string result;
+    if Kind != "name" or Token == "NILE" or Token == "SPACE" or Token == "Func" or Token == "get" or Token == "not" or Token == "true" or Token == "false" {
+        Func("Error", "expected identifier");
+    }
+    result = Token;
+    if Func("len", result) > 100 {
+        Func("Error", "identifier exceeds 100 bytes");
+    }
+    Func("Next");
+    return result;
+})

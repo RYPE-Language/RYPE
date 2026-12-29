@@ -1,0 +1,168 @@
+using RYPE.analysis.loans::true;
+using RYPE.backend.values::true;
+using RYPE.core.state::true;
+using RYPE.frontend.expressions::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+using RYPE.frontend.types::true;
+
+func Record( {
+    glob Offset;
+    glob Pass;
+    glob Records;
+    var int at = Offset;
+    var string name = Func("Identifier");
+    var any record;
+    var int count = 0;
+    var string nested = "";
+    var int hasNested = 0;
+    if Pass == 1 {
+        if Func("ReservedType", name) or Func("lookup", Records, name) != NILE {
+            Func("ErrorAt", at, "duplicate struct or reserved type name");
+        }
+        record = Func("table");
+        Func("put", Records, name, record);
+        Func("put", record, "#id", Func("RecordId", name));
+        Func("Definition", Func("cat", "rt_", name));
+    }
+    Func("Expect", "(");
+    Func("Expect", "{");
+    while Func("Accept", "var") {
+        var string ty = Func("TypeName");
+        if Func("IsRef", ty) {
+            Func("Error", "references cannot be stored in struct fields");
+        }
+        var int more = 1;
+        while more {
+            at = Offset;
+            var string field = Func("Identifier");
+            if Pass == 1 {
+                if Func("lookup", record, field) != NILE {
+                    Func("ErrorAt", at, "duplicate struct field");
+                }
+                Func("put", record, field, count);
+                Func("put", record, Func("cat", ":", field), ty);
+                if Func("Scalar", ty) or ty == "uint32" or ty == "str32" or Func("byte", ty, 0) == 91 {
+                    nested = Func("cat", nested, "0");
+                } else {
+                    nested = Func("cat", nested, "1");
+                    hasNested = 1;
+                }
+                count = count + 1;
+            }
+            more = Func("Accept", ",");
+        }
+        Func("Expect", ";");
+    }
+    Func("Expect", "}");
+    Func("Expect", ")");
+    if Pass == 1 {
+        Func("put", record, "#size", count);
+        if hasNested { Func("put", record, "#nested", nested); }
+    }
+})
+
+func Member(var string ty, field, var int at {
+    glob Records;
+    var any record = Func("lookup", Records, ty);
+    if Func("lookup", record, "#enum") {
+        Func("ErrorAt", at, "use match to inspect an enum");
+    }
+    Func("RequireImport", Func("cat", "rt_", ty), at);
+    var int index = Func("lookup", record, field);
+    if index == NILE {
+        Func("ErrorAt", at, Func("cat", "unknown field '", ty, ".", field, "'"));
+    }
+    return index;
+})
+
+// Resolve the same chain for reads and writes. Intermediate accesses retain
+// their storage, so updating code[i].operand.value reaches the original field.
+func Access(var string base, ty, var int write {
+    glob Arrays;
+    glob Records;
+    glob Offset;
+    glob Token;
+    glob ExprType;
+    glob KnownInt;
+    base = Func("Temp", base);
+    while Token == "[" or Token == "." {
+        var int at = Offset;
+        var string index;
+        var string value;
+        if Func("Accept", "[") {
+            var any shape = Func("lookup", Arrays, ty);
+            if shape != NILE {
+                ty = Func("lookup", shape, "type");
+            } else if ty == "buffer" {
+                ty = "u8";
+            } else if ty != "any" {
+                Func("ErrorAt", at, "indexing requires an array or buffer");
+            }
+            index = Func("Expr", 1);
+            Func("Expect", "]");
+            if write and Func("Accept", "=") {
+                // r_store handles casts and copies, including through any.
+                value = Func("ExpectedExpr", ty);
+                Func("emit", Func("cat", "r_set(", base, ",", index, ",", value, ");\n"));
+                return;
+            }
+            base = Func("Temp", Func("cat", "r_index(", base, ",", index, ")"));
+        } else {
+            Func("Expect", ".");
+            at = Offset;
+            var string field = Func("Identifier");
+            index = Func("str", Func("Member", ty, field, at));
+            ty = Func("lookup", Func("lookup", Records, ty), Func("cat", ":", field));
+            if write and Func("Accept", "=") {
+                value = Func("TypedValue", ty);
+                Func("emit", Func("cat", "r_setfield(", base, ",", index, ",", value, ");\n"));
+                return;
+            }
+            base = Func("Temp", Func("cat", "r_field(", base, ",", index, ")"));
+        }
+    }
+    if write { Func("Error", "expected '=' after assignment target"); }
+    ExprType = ty;
+    KnownInt = ty is type(string, "int", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "uint32");
+    return base;
+})
+
+func NewRecord(var string ty, var int literal {
+    glob NativeLeaf;
+    glob Records;
+    glob Offset;
+    glob Token;
+    NativeLeaf = 0;
+    var any record = Func("lookup", Records, ty);
+    var string args = Func("cat", Func("lookup", record, "#id"), ",", Func("lookup", record, "#size"));
+    var string nested = Func("lookup", record, "#nested");
+    var string code = Func("cat", "r_record(", args, ")");
+    if nested != NILE {
+        code = Func("cat", "r_record_shape(", args, ",\"", nested, "\")");
+    }
+    if not literal {
+        return code;
+    }
+    code = Func("Temp", code);
+    var any used = Func("table");
+    Func("Expect", "{");
+    while Token != "}" {
+        var int at = Offset;
+        var string field = Func("Identifier");
+        var int index = Func("Member", ty, field, at);
+        if Func("lookup", used, field) != NILE {
+            Func("ErrorAt", at, "duplicate initializer field");
+        }
+        Func("put", used, field, 1);
+        Func("Expect", ":");
+        var string value = Func("TypedValue", Func("lookup", record, Func("cat", ":", field)));
+        Func("emit", Func("cat", "r_setfield(", code, ",", index, ",", value, ");\n"));
+        if not Func("Accept", ",") {
+            Func("Expect", "}");
+            return code;
+        }
+    }
+    Func("Next");
+    return code;
+})

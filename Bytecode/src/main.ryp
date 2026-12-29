@@ -1,0 +1,54 @@
+using Bytecode.assembler::true;
+using Bytecode.format::true;
+using Bytecode.vm::true;
+
+publ func main( {
+    var string command = Func("arg", 0);
+    var string path = Func("arg", 1);
+    var string source = Func("arg", 2);
+    var any code;
+    var any result;
+    var string issue;
+    var string usage = "usage: bytecode demo | assemble FILE SOURCE | dump FILE | run FILE";
+
+    if command is NILE {
+        command = "demo";
+    }
+    if command == "demo" {
+        if path != NILE { return usage; }
+        source = "push 20 push 22 add halt";
+    } else if command == "assemble" {
+        if source is NILE or Func("arg", 3) != NILE { return usage; }
+    } else {
+        if (command != "dump" and command != "run") or path is NILE or source != NILE {
+            return usage;
+        }
+    }
+
+    if source != NILE {
+        code = Func("alloc", 8);
+        if code is NILE { return "error: allocation failed"; }
+        issue = Func("Assemble", code, source);
+    } else {
+        code = Func("readBytes", path);
+        if code is NILE { return "error: cannot read bytecode"; }
+    }
+    if issue is NILE {
+        issue = Func("Validate", code);
+    }
+    if issue != NILE {
+        result = issue;
+    } else if command == "assemble" {
+        if Func("writeBytes", path, code) is NILE {
+            result = "error: cannot write bytecode";
+        } else {
+            result = Func("cat", "wrote ", Func("len", code), " bytes");
+        }
+    } else if command == "dump" {
+        Func("Dump", code);
+    } else {
+        result = Func("Execute", code);
+    }
+    Func("free", code);
+    if result != NILE { return result; }
+})

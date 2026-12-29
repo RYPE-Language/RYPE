@@ -1,0 +1,43 @@
+// The first byte packs a version and flags. The second stores the payload
+// length. Two reserved zero bytes complete the header.
+const u8 HeaderSize = 4;
+const u8 FlagMask = 0x0F;
+
+func VerifyFile(var string path, var any packet {
+    if Func("writeBytes", path, packet) is NILE { return "Write failed"; }
+    var any saved = Func("readBytes", path);
+    if saved is NILE { return "Read failed"; }
+    var int i = 0;
+    var int size = Func("sizeof", packet);
+    while i < size and saved[i] == packet[i] {
+        i = i + 1;
+    }
+    var bool identical = i == size and Func("sizeof", saved) == size;
+    Func("free", saved);
+    if not identical { return "Packet mismatch"; }
+    return Func("cat", "Verified ", size, " bytes");
+})
+
+func BuildPacket(var any packet {
+    var [u8; 4] payload = [0x00, 0x7F, 0x80, 0xFF];
+    var u8 version = 1;
+    var u8 flags = 0b0011;
+    if Func("fill", packet, 0) is NILE { return "Fill failed"; }
+    packet[0] = (version << 4) | (flags & FlagMask);
+    packet[1] = Func("sizeof", payload);
+    if Func("resize", packet, HeaderSize + packet[1]) is NILE { return "Resize failed"; }
+    if Func("copy", packet, HeaderSize, payload, 0, packet[1]) is NILE { return "Copy failed"; }
+
+    // A supplied path opts in to creating or replacing that file.
+    var string path = Func("arg", 0);
+    if path != NILE { return Func("VerifyFile", path, packet); }
+    return Func("cat", Func("sizeof", packet), " bytes, version ", packet[0] >> 4, ", flags ", packet[0] & FlagMask);
+})
+
+publ func main( {
+    var any packet = Func("alloc", HeaderSize);
+    if packet is NILE { return "Allocation failed"; }
+    var string result = Func("BuildPacket", packet);
+    Func("free", packet);
+    return result;
+})

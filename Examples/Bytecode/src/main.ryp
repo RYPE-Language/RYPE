@@ -1,0 +1,41 @@
+// Use the VM and its encoder, leaving out the standalone command-line entry.
+using Bytecode.main::false;
+using Bytecode.format::true;
+using Bytecode.vm::true;
+
+const u8 Halt = 0;
+const u8 Push = 1;
+const u8 Add = 7;
+const u8 Multiply = 9;
+
+// Compile (a + b) * 2 into six instructions, then run them in memory.
+publ func main( {
+    var i32 a = 20;
+    var i32 b = 1;
+    if Func("arg", 0) != NILE {
+        a = Func("arg", 0);
+        b = Func("arg", 1);
+        if a is NILE or b is NILE or Func("arg", 2) != NILE {
+            return "Pass two signed 32-bit integers";
+        }
+    }
+
+    const int count = 6;
+    var any code = Func("alloc", 8 + count * 5);
+    if code is NILE { return "Allocation failed"; }
+    Func("WriteHeader", code, count);
+    Func("Encode", code, 0, Push, a);
+    Func("Encode", code, 1, Push, b);
+    Func("Encode", code, 2, Add, 0);
+    Func("Encode", code, 3, Push, 2);
+    Func("Encode", code, 4, Multiply, 0);
+    Func("Encode", code, 5, Halt, 0);
+
+    var any result = Func("Validate", code);
+    if result is NILE {
+        Func("Dump", code);
+        result = Func("Execute", code);
+    }
+    Func("free", code);
+    return result;
+})

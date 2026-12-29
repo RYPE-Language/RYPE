@@ -1,0 +1,117 @@
+using RYPE.core.state::true;
+
+func RegisterNative(var any signature, var string name, var int count, var string result {
+    glob NativeExports;
+    glob NativeCount;
+    Func("put", signature, "name", name);
+    Func("put", signature, "count", count);
+    Func("put", signature, "result", result);
+    Func("put", NativeExports, Func("str", NativeCount), signature);
+    NativeCount = NativeCount + 1;
+})
+
+func CType(var string ty {
+    if ty == "void" { return "void"; }
+    if ty == "int" { return "int64_t"; }
+    if ty == "bool" { return "uint8_t"; }
+    if ty == "ptr" { return "void *"; }
+    if ty == "f32" { return "float"; }
+    if ty == "f64" { return "double"; }
+    if ty == "string" { return "const char *"; }
+    if ty == "buffer" { return "uint8_t *"; }
+    var string bits = Func("slice", ty, 1, Func("len", ty));
+    if Func("byte", ty, 0) == 117 {
+        return Func("cat", "uint", bits, "_t");
+    }
+    return Func("cat", "int", bits, "_t");
+})
+
+func NativeValue(var string ty, arg {
+    if ty == "buffer" { return Func("cat", "r_borrow(&b_", arg, ",", arg, ",n_", arg, ")"); }
+    if ty == "string" { return Func("cat", "r_view(", arg, "?", arg, ":\"\",n_", arg, ")"); }
+    var string fn = "r_i";
+    if ty == "ptr" { fn = "r_pointer"; }
+    if ty == "u64" { fn = "r_u"; }
+    if ty == "bool" { fn = "r_boolean"; }
+    if ty == "f32" { fn = "r_float32"; }
+    if ty == "f64" { fn = "r_float"; }
+    return Func("cat", fn, "(", arg, ")");
+})
+
+func NativeWrapper(var any signature {
+    glob NativeExports;
+    var string name = Func("lookup", signature, "name");
+    var string result = Func("lookup", signature, "result");
+    var string params = "";
+    var string args = "";
+    var string checks = "";
+    var int i = 0;
+    while i < Func("lookup", signature, "count") {
+        var string ty = Func("lookup", signature, Func("str", i));
+        var string arg = Func("cat", "a", i);
+        if i > 0 {
+            params = Func("cat", params, ", ");
+            args = Func("cat", args, ",");
+        }
+        params = Func("cat", params, Func("CType", ty), " ", arg);
+        args = Func("cat", args, Func("NativeValue", ty, arg));
+        if ty == "string" or ty == "buffer" {
+            params = Func("cat", params, ", size_t n_", arg);
+            checks = Func("cat", checks, "if((!", arg, "&&n_", arg, ")||n_", arg, ">=INT64_MAX)return RYPE_ARGUMENT;\n");
+            if ty == "buffer" {
+                checks = Func("cat", checks, "RArray b_", arg, ";\n");
+            }
+        } else if ty == "bool" {
+            checks = Func("cat", checks, "if(", arg, ">1)return RYPE_ARGUMENT;\n");
+        } else if ty == "f32" or ty == "f64" {
+            checks = Func("cat", checks, "if(!isfinite(", arg, "))return RYPE_ARGUMENT;\n");
+        }
+        i = i + 1;
+    }
+    if result != "void" {
+        if params != "" { params = Func("cat", params, ", "); }
+        params = Func("cat", params, Func("CType", result), " *out");
+        checks = Func("cat", checks, "if(!out)return RYPE_ARGUMENT;\n");
+    }
+    if params == "" { params = "void"; }
+    var string prototype = Func("cat", "int32_t rype_native_", name, "(", params, ")");
+    Func("nativeHeader", prototype);
+    var string target = Func("cat", "rf_", name);
+    Func("depend", target);
+    Func("emit", Func("cat", "RYPE_API ", prototype, "{\n", checks));
+    var string finish = "r_native_finish";
+    if Func("lookup", NativeExports, target) {
+        target = Func("cat", "rb_", name);
+        finish = "";
+    } else {
+        Func("emit", "if(setjmp(r_trap))return r_native_finish(RYPE_RUNTIME);\n");
+    }
+    Func("emit", Func("cat", "V v=", target, "(", args, ");\n"));
+    if result == "void" {
+        Func("emit", Func("cat", "return ", finish, "(v.tag==R_VOID?0:RYPE_RESULT);\n}\n"));
+        return;
+    }
+    Func("emit", Func("cat", "if(v.tag==R_NIL)return ", finish, "(1);\n"));
+    var string field = "n";
+    var string invalid = Func("cat", "return ", finish, "(RYPE_RESULT);\n");
+    if result == "ptr" {
+        field = "ptr";
+        Func("emit", Func("cat", "if(v.tag!=R_REF)", invalid));
+    } else {
+        if result == "f32" or result == "f64" { field = "d"; }
+        if result == "u64" { field = "w"; }
+        Func("emit", Func("cat", "if(!r_integral(v)&&!r_floating(v)&&v.tag!=R_BOOL)", invalid,
+            "v=r_", result, "(v);\nif(v.tag==R_NIL)", invalid));
+    }
+    Func("emit", Func("cat", "*out=(", Func("CType", result), ")v.", field, ";\nreturn ", finish, "(0);\n}\n"));
+})
+
+func EmitNative( {
+    glob NativeExports;
+    glob NativeCount;
+    var int i = 0;
+    while i < NativeCount {
+        Func("NativeWrapper", Func("lookup", NativeExports, Func("str", i)));
+        i = i + 1;
+    }
+})

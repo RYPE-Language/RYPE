@@ -1,0 +1,11 @@
+publ func main( {
+    var int count;
+    var int value;
+    count = Func("arg", 0);
+    value = 1;
+    while count > 0 {
+        value = (value * 17 + count) % 1000003;
+        count = count - 1;
+    }
+    return value;
+})

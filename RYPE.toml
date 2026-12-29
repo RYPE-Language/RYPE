@@ -1,0 +1,9 @@
+[RYPE]
+Project = "RYPE"
+Version = "0.0.0.0"
+License = "Apache-2.0"
+Description = "The official RYPE compiler."
+Authors = ["WhoBuscusYT", "SirGoofington"]
+RYPE = "0.0.0.0"
+# Integration sources are maintained independently of the compiler.
+Exclude = "Integrations"

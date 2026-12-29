@@ -1,0 +1,67 @@
+using Bytecode.format::true;
+
+// Validate checks every operand before execution. Stack effects are checked
+// on the actual path taken, including each visit to a loop body.
+func Execute(var any code {
+    var [int; 1024] stack;
+    if stack is NILE { return "error: stack allocation failed"; }
+    var any result = Func("RunStack", code, stack);
+    Func("free", stack);
+    return result;
+})
+
+func RunStack(var any code, var [int; 1024] stack {
+    var int depth = 0;
+    var int pc = 0;
+    var int count = (Func("len", code) - 8) / 5;
+    var int budget = 100000;
+    while budget > 0 {
+        if pc >= count { return "error: fell off end without halt"; }
+        budget = budget - 1;
+        var int p = 8 + 5 * pc;
+        var int op = code[p];
+        if op == 0 {
+            if depth != 1 { return "error: halt needs exactly one result"; }
+            return stack[0];
+        }
+        if (op == 1 or op == 4) and depth == 1024 {
+            return Func("cat", "error: stack overflow at ", pc);
+        }
+        if (op >= 3 and depth < 1) or (op >= 6 and depth < 2) {
+            return Func("cat", "error: stack underflow at ", pc);
+        }
+        pc = pc + 1;
+        if op == 1 {
+            stack[depth] = Func("Operand", code, p);
+            depth = depth + 1;
+        } else if op == 2 {
+            pc = Func("Operand", code, p);
+        } else if op == 3 {
+            depth = depth - 1;
+            if stack[depth] == 0 { pc = Func("Operand", code, p); }
+        } else if op == 4 {
+            stack[depth] = stack[depth - 1];
+            depth = depth + 1;
+        } else if op == 5 {
+            depth = depth - 1;
+        } else {
+            var int a = stack[depth - 2];
+            var int b = stack[depth - 1];
+            if op == 6 {
+                stack[depth - 2] = b;
+                stack[depth - 1] = a;
+            } else {
+                var int value;
+                if op == 7 { value = a + b; }
+                if op == 8 { value = a - b; }
+                if op == 9 { value = a * b; }
+                if op == 10 { value = a / b; }
+                if op == 11 { value = a % b; }
+                if value is NILE { return Func("cat", "error: arithmetic fault at ", pc - 1); }
+                depth = depth - 1;
+                stack[depth - 1] = value;
+            }
+        }
+    }
+    return "error: instruction budget exhausted";
+})

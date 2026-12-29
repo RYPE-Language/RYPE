@@ -1,0 +1,100 @@
+using RYPE.backend.native::true;
+using RYPE.core.state::true;
+
+func EmitPreamble( {
+    glob Library;
+    glob ExportCount;
+    glob Exports;
+    glob NativeExports;
+    glob NativeCount;
+    glob GlobalCount;
+    glob GlobalNames;
+    Library = Func("library");
+    if Library {
+        Exports = Func("table");
+        ExportCount = 0;
+        NativeExports = Func("table");
+        NativeCount = 0;
+        GlobalNames = Func("table");
+        GlobalCount = 0;
+        Func("section", "r_api");
+        Func("emit", "#define RYPE_LIBRARY\n");
+    } else {
+        Func("section", "rf_main");
+    }
+    Func("emit", "#define RYPE_EMBEDDED\n#include \"BootStrap.c\"\n");
+})
+
+// Only the root project's public API crosses the native boundary. The
+// generated dispatch calls the same checked functions used by a RYPE caller.
+func Expose(var string name, var string symbol, var int count {
+    glob File;
+    glob ExportCount;
+    glob Exports;
+    var any item;
+    if not Func("local", File) {
+        return;
+    }
+    item = Func("table");
+    Func("put", item, "name", name);
+    Func("put", item, "symbol", symbol);
+    Func("put", item, "count", count);
+    Func("put", Exports, Func("str", ExportCount), item);
+    ExportCount = ExportCount + 1;
+})
+
+func EmitLibrary( {
+    glob NativeCount;
+    glob Exports;
+    glob ExportCount;
+    glob GlobalNames;
+    glob GlobalCount;
+    var int i;
+    var int j;
+    var any item;
+    var string name;
+    var string symbol;
+    var int count;
+    if ExportCount == 0 and NativeCount == 0 {
+        Func("fail", 0, 0, "a library needs a publ func or a publ method on a publ class");
+    }
+    Func("section", "r_api");
+    Func("emit", "static void r_reset(void){\n");
+    i = 0;
+    while i < GlobalCount {
+        name = Func("cat", "rg_", Func("lookup", GlobalNames, Func("str", i)));
+        Func("section", name);
+        Func("emit", Func("cat", name, "=r_nil();\n"));
+        i = i + 1;
+    }
+    Func("section", "r_api");
+    Func("emit", "}\nstatic const char *r_export_list(void){return \"\"\n");
+    i = 0;
+    while i < ExportCount {
+        item = Func("lookup", Exports, Func("str", i));
+        Func("emit", Func("cat", "\"", Func("lookup", item, "name"), "/", Func("lookup", item, "count"), "\\n\"\n"));
+        i = i + 1;
+    }
+    Func("emit", ";}\nstatic int r_dispatch(const char *name,int argc,V *out){\n");
+    i = 0;
+    while i < ExportCount {
+        item = Func("lookup", Exports, Func("str", i));
+        symbol = Func("lookup", item, "symbol");
+        name = Func("lookup", item, "name");
+        count = Func("lookup", item, "count");
+        Func("depend", symbol);
+        Func("emit", Func("cat", "if(!strcmp(name,\"", name, "\")){\nif(argc!=", count, ")return -2;\n*out=", symbol, "("));
+        j = 0;
+        while j < count {
+            if j > 0 {
+                Func("emit", ",");
+            }
+            Func("emit", Func("cat", "bi_arg(r_i(", j, "))"));
+            j = j + 1;
+        }
+        Func("emit", ");return 0;}\n");
+        i = i + 1;
+    }
+    Func("emit", "return -1;}\n");
+    Func("EmitNative");
+})

@@ -1,0 +1,40 @@
+enum Op( { Add(i32), Skip, Halt })
+
+struct DecodeError( {
+    var int offset;
+    var string message;
+})
+
+func Decode(var i32 word, var int pc -> Result<Op, DecodeError> {
+    if word == 0 { return Ok(Op::Halt); }
+    if word == -1 { return Ok(Op::Skip); }
+    if word > 0 { return Ok(Op::Add(word)); }
+    return Err(DecodeError { offset: pc, message: Func("cat", "bad operand ", word) });
+})
+
+func Apply(var &mut i32 total, var i32 amount -> void {
+    *total = *total + amount;
+})
+
+publ func main( -> string {
+    var [i32; 5] code = [40, -1, 2, 0, 99];
+    var int pc = 0;
+    var i32 total = 0;
+    while pc < Func("len", code) {
+        scope {
+            var Result<Op, DecodeError> decoded = Func("Decode", code[pc], pc);
+            pc = pc + 1;
+            match decoded {
+                Ok(op) => {
+                    match op {
+                        Op::Add(n) => { Func("Apply", &mut total, n); }
+                        Op::Skip => { continue; }
+                        Op::Halt => { break; }
+                    }
+                }
+                Err(issue) => { return Func("cat", "word ", issue.offset, " - ", issue.message); }
+            }
+        }
+    }
+    return Func("str", total);
+})

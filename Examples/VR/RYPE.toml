@@ -1,0 +1,7 @@
+[RYPE]
+Project = "RypeVR"
+Version = "0.1.0"
+Kind = "library"
+
+[dependencies]
+VR = "rype:vr"

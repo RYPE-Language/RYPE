@@ -1,0 +1,4 @@
+[RYPE]
+Project = "NativeImports"
+Version = "0.1.0"
+Description = "Call the platform C and math libraries from RYPE."

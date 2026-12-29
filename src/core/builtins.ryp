@@ -1,0 +1,76 @@
+using RYPE.analysis.bindings::true;
+using RYPE.core.state::true;
+
+func InitBuiltins( {
+    glob Precedence;
+    glob Operators;
+    Precedence = Func("table");
+    Operators = Func("table");
+    Func("Builtins");
+    Func("Binary", "or", 1, "or");
+    Func("Binary", "and", 2, "and");
+    Func("Binary", "is", 3, "is");
+    Func("Binary", "==", 3, "eq");
+    Func("Binary", "!=", 3, "ne");
+    Func("Binary", ">", 3, "gt");
+    Func("Binary", ">=", 3, "ge");
+    Func("Binary", "<", 3, "lt");
+    Func("Binary", "<=", 3, "le");
+    Func("Binary", "|", 4, "bor");
+    Func("Binary", "^", 5, "bxor");
+    Func("Binary", "&", 6, "band");
+    Func("Binary", "<<", 7, "shl");
+    Func("Binary", ">>", 7, "shr");
+    Func("Binary", "+", 8, "add");
+    Func("Binary", "-", 8, "sub");
+    Func("Binary", "*", 9, "mul");
+    Func("Binary", "/", 9, "div");
+    Func("Binary", "%", 9, "mod");
+})
+
+func Binary(var string op, var int priority, var string name {
+    glob Precedence;
+    glob Operators;
+    Func("put", Precedence, op, priority);
+    Func("put", Operators, op, name);
+})
+
+func Builtin(var string name, var int count {
+    Func("Register", name, count, Func("cat", "bi_", name), 0);
+})
+
+func Builtins( {
+    Func("Builtin", "arg", 1);
+    Func("Builtin", "print", 1);
+    Func("Builtin", "int", 1);
+    Func("Builtin", "str", 1);
+    Func("Builtin", "cat", -1);
+    Func("Builtin", "byte", 2);
+    Func("Builtin", "parseDigits", 3);
+    Func("Builtin", "slice", 3);
+    Func("Builtin", "len", 1);
+    Func("Builtin", "table", 0);
+    Func("Builtin", "put", 3);
+    Func("Builtin", "lookup", 2);
+    Func("Builtin", "alloc", 1);
+    Func("Builtin", "free", 1);
+    Func("Builtin", "resize", 2);
+    Func("Builtin", "fill", 2);
+    Func("Builtin", "copy", 5);
+    Func("Builtin", "sizeof", 1);
+    Func("Builtin", "readBytes", 1);
+    Func("Builtin", "writeBytes", 2);
+    if Func("compiler") {
+        Func("Builtin", "compiler", 0);
+        Func("Builtin", "files", 0);
+        Func("Builtin", "input", 1);
+        Func("Builtin", "fail", 3);
+        Func("Builtin", "emit", 1);
+        Func("Builtin", "nativeHeader", 1);
+        Func("Builtin", "section", 1);
+        Func("Builtin", "depend", 1);
+        Func("Builtin", "library", 0);
+        Func("Builtin", "local", 1);
+        Func("Builtin", "module", 1);
+    }
+})

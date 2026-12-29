@@ -1,0 +1,95 @@
+using Bytecode.format::true;
+
+var string Input;
+var int Cursor;
+
+func Separator(var int c {
+    return c == 32 or c == 9 or c == 10 or c == 13 or c == 59;
+})
+
+func Word( {
+    glob Input;
+    glob Cursor;
+    var int size = Func("len", Input);
+    while Cursor < size and Func("Separator", Func("byte", Input, Cursor)) {
+        Cursor = Cursor + 1;
+    }
+    if Cursor == size { return NILE; }
+    var int start = Cursor;
+    while Cursor < size and not Func("Separator", Func("byte", Input, Cursor)) {
+        Cursor = Cursor + 1;
+    }
+    return Func("slice", Input, start, Cursor);
+})
+
+func ValidLabel(var string name {
+    var int i = 0;
+    while i < Func("len", name) {
+        var int c = Func("byte", name, i);
+        if not ((c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or (i > 0 and c >= 48 and c <= 57)) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return i > 0;
+})
+
+func Assemble(var any code, var string text {
+    glob Input;
+    glob Cursor;
+    Input = text;
+    var any labels = Func("table");
+    var any names = Func("table");
+    var int op = 0;
+    while op <= 11 {
+        Func("put", names, Func("Mnemonic", op), op);
+        op = op + 1;
+    }
+
+    // Count and resolve labels first, then allocate exactly once for the body.
+    var int pass = 1;
+    while pass <= 2 {
+        Cursor = 0;
+        var int index = 0;
+        var string token = Func("Word");
+        while token != NILE {
+            var int last = Func("len", token) - 1;
+            if Func("byte", token, last) == 58 {
+                if pass == 1 {
+                    var string label = Func("slice", token, 0, last);
+                    if not Func("ValidLabel", label) { return "error: invalid label"; }
+                    if Func("lookup", labels, label) != NILE {
+                        return Func("cat", "error: duplicate label ", label);
+                    }
+                    Func("put", labels, label, index);
+                }
+            } else {
+                op = Func("lookup", names, token);
+                if op is NILE { return Func("cat", "error: unknown instruction ", token); }
+                var int value = 0;
+                if op >= 1 and op <= 3 {
+                    var string arg = Func("Word");
+                    if arg is NILE { return Func("cat", "error: missing operand for ", token); }
+                    if pass == 2 {
+                        value = Func("int", arg);
+                        if op != 1 and value is NILE { value = Func("lookup", labels, arg); }
+                        if value is NILE or value < -2147483648 or value > 2147483647 {
+                            return Func("cat", "error: invalid operand ", arg, " at ", index);
+                        }
+                    }
+                }
+                if pass == 2 { Func("Encode", code, index, op, value); }
+                index = index + 1;
+                if index > 65535 { return "error: too many instructions"; }
+            }
+            token = Func("Word");
+        }
+        if pass == 1 {
+            if index == 0 { return "error: empty program"; }
+            if Func("resize", code, 8 + 5 * index) is NILE { return "error: allocation failed"; }
+            Func("WriteHeader", code, index);
+        }
+        pass = pass + 1;
+    }
+    return NILE;
+})

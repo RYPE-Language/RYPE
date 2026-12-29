@@ -1,0 +1,245 @@
+using RYPE.analysis.bindings::true;
+using RYPE.analysis.identity::true;
+using RYPE.analysis.loans::true;
+using RYPE.backend.values::true;
+using RYPE.core.state::true;
+using RYPE.frontend.expressions::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+using RYPE.frontend.records::true;
+using RYPE.frontend.types::true;
+using RYPE.frontend.variants::true;
+
+func Block(var int nested {
+    glob Loans;
+    glob Names;
+    glob Types;
+    glob Token;
+    glob Kind;
+    var any outerNames;
+    var any outerTypes;
+    var any outerLoans = Loans;
+    var int complete = 0;
+    Func("Expect", "{");
+    outerNames = Names;
+    outerTypes = Types;
+    while Token != "}" {
+        if Kind == "end" {
+            Func("Error", "expected '}'");
+        }
+        // A block with no declarations can reuse the enclosing symbol tables.
+        if nested and (Token == "var" or Token == "glob" or Token == "const") {
+            Names = Func("table");
+            Types = Func("table");
+            Func("put", Names, "", outerNames);
+            Func("put", Types, "", outerTypes);
+            nested = 0;
+        }
+        if Func("Statement") { complete = 1; }
+    }
+    Func("Next");
+    Names = outerNames;
+    Types = outerTypes;
+    Loans = outerLoans;
+    return complete;
+})
+
+func Statement( {
+    glob VariantGroups;
+    glob VariantOwner;
+    glob ExprType;
+    glob ScopeDepth;
+    glob ScopeLocals;
+    glob LoopScope;
+    glob ReturnType;
+    glob NativeLeaf;
+    glob NativeReturn;
+    glob WideLiteral;
+    glob Arrays;
+    glob Records;
+    glob TempId;
+    glob Offset;
+    glob Owner;
+    glob Names;
+    glob Types;
+    glob Fields;
+    glob Token;
+    var string name;
+    var string ty;
+    var string dst;
+    var string code;
+    var string key;
+    var int at;
+    var int fixed = Func("Accept", "const");
+    if fixed or Func("Accept", "var") {
+        ty = Func("TypeName");
+        at = Offset;
+        name = Func("Identifier");
+        dst = Func("cat", "v_", TempId);
+        TempId = TempId + 1;
+        if Func("IsRef", ty) {
+            if fixed {
+                Func("ErrorAt", at, "use var for a reference binding");
+            }
+            Func("Expect", "=");
+            code = Func("Borrow", ty);
+            Func("Bind", name, dst, ty, at);
+            Func("emit", Func("cat", "V *const ", dst, "=", code, ";\n"));
+            Func("Expect", ";");
+            return;
+        }
+        code = "r_nil()";
+        if Func("Accept", "=") {
+            code = Func("TypedValue", ty);
+        } else if fixed {
+            Func("ErrorAt", at, "a constant requires an initializer");
+        } else if Func("lookup", Arrays, ty) != NILE {
+            code = Func("cat", "r_array(", Func("lookup", Func("lookup", Arrays, ty), "args"), ")");
+        } else if Func("lookup", Records, ty) != NILE and not Func("lookup", Func("lookup", Records, ty), "#enum") {
+            code = Func("NewRecord", ty, 0);
+        }
+        if fixed {
+            if not Func("Scalar", ty) or ty == "any" {
+                Func("ErrorAt", at, "constant requires a concrete scalar type");
+            }
+            ty = Func("cat", "!", ty);
+        }
+        Func("Bind", name, dst, ty, at);
+        Func("emit", Func("cat", "V ", dst, "=", code, ";\n"));
+        Func("Expect", ";");
+        return;
+    }
+    if Func("Accept", "glob") {
+        NativeLeaf = 0;
+        at = Offset;
+        name = Func("Identifier");
+        key = Func("cat", Owner, ".", name);
+        ty = Func("lookup", Fields, key);
+        dst = Func("cat", "self->f_", name);
+        if Owner == "" or ty == NILE {
+            ty = Func("lookup", Fields, Func("cat", ".", name));
+            dst = Func("cat", "rg_", name);
+            Func("RequireImport", dst, at);
+            Func("depend", dst);
+            if VariantGroups != NILE and Func("CanCarryVariant", ty) {
+                Func("LinkVariants", VariantOwner, Func("VariantNode", dst));
+            }
+        }
+        if ty == NILE {
+            Func("ErrorAt", at, Func("cat", "unknown global or class field '", name, "'"));
+        }
+        Func("Bind", name, dst, ty, at);
+        Func("Expect", ";");
+        return;
+    }
+    if Func("Accept", "return") {
+        code = "r_void()";
+        if NativeReturn != NILE and (Token == ";") != (NativeReturn == "void") {
+            Func("Error", "return does not match native result type");
+        }
+        if ReturnType != NILE and (Token == ";") != (ReturnType == "void") {
+            Func("Error", Func("cat", "return does not match declared type ", ReturnType));
+        }
+        if ReturnType != NILE and Token != ";" {
+            code = Func("CheckedValue", ReturnType);
+        } else if Token != ";" {
+            WideLiteral = NativeReturn == "u64";
+            code = Func("Expr", 1);
+            WideLiteral = 0;
+            // Internal calls see the raw value even for a native export.
+            if VariantGroups != NILE and Func("CanCarryVariant", ExprType) {
+                Func("put", VariantOwner, "transfers", 1);
+            }
+        }
+        Func("Expect", ";");
+        Func("EmitReturn", code);
+        return 1;
+    }
+    if Func("Accept", "scope") {
+        NativeLeaf = 0;
+        ScopeDepth = ScopeDepth + 1;
+        if ScopeDepth == 1 { ScopeLocals = Func("table"); }
+        Func("emit", "{\nr_scope_begin();\n");
+        var int finished = Func("Block", 1);
+        Func("emit", "r_scope_end();\n}\n");
+        ScopeDepth = ScopeDepth - 1;
+        if ScopeDepth == 0 { ScopeLocals = NILE; }
+        return finished;
+    }
+    if Func("Accept", "match") {
+        return Func("MatchStatement");
+    }
+    if Token == "break" or Token == "continue" {
+        if LoopScope < 0 {
+            Func("Error", Func("cat", Token, " requires an enclosing while loop"));
+        }
+        var int unwind = ScopeDepth - LoopScope;
+        while unwind > 0 {
+            Func("emit", "r_scope_end();\n");
+            unwind = unwind - 1;
+        }
+        Func("emit", Func("cat", Token, ";\n"));
+        Func("Next");
+        Func("Expect", ";");
+        return 0;
+    }
+    if Func("Accept", "if") {
+        code = Func("Expr", 1);
+        Func("emit", Func("cat", "if(", Func("Truth", code), "){\n"));
+        var int yes = Func("Block", 1);
+        var int no = 0;
+        if Func("Accept", "else") {
+            Func("emit", "}else{\n");
+            if Token == "if" {
+                no = Func("Statement");
+            } else {
+                no = Func("Block", 1);
+            }
+        }
+        Func("emit", "}\n");
+        return yes and no;
+    }
+    if Func("Accept", "while") {
+        var int outerLoop = LoopScope;
+        LoopScope = ScopeDepth;
+        Func("emit", "for(;;){\n");
+        code = Func("Expr", 1);
+        Func("emit", Func("cat", "if(!", Func("Truth", code), ")break;\n"));
+        Func("Block", 1);
+        LoopScope = outerLoop;
+        Func("emit", "}\n");
+        return;
+    }
+    if Token == "Func" {
+        Func("Postfix");
+        Func("Expect", ";");
+        return;
+    }
+    var int deref = Func("Accept", "*");
+    at = Offset;
+    name = Func("Identifier");
+    dst = Func("Resolve", Names, name, at);
+    ty = Func("Resolve", Types, name, at);
+    Func("CheckAccess", dst, 1, at);
+    if Func("byte", ty, 0) == 33 {
+        Func("ErrorAt", at, "cannot assign to a constant");
+    }
+    if deref {
+        if Func("slice", ty, 0, 5) != "&mut " {
+            Func("ErrorAt", at, "assignment through a reference requires &mut");
+        }
+        ty = Func("RefType", ty);
+        dst = Func("cat", "(*", dst, ")");
+    } else if Func("IsRef", ty) {
+        Func("ErrorAt", at, "a reference cannot be rebound");
+    }
+    if Token == "[" or Token == "." {
+        Func("Access", dst, ty, 1);
+        Func("Expect", ";");
+        return;
+    }
+    Func("Expect", "=");
+    code = Func("TypedValue", ty);
+    Func("Expect", ";");
+    Func("emit", Func("cat", dst, "=", Func("StoredValue", dst, ty, code), ";\n"));
+})

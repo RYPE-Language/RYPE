@@ -1,0 +1,283 @@
+using RYPE.analysis.bindings::true;
+using RYPE.analysis.identity::true;
+using RYPE.analysis.loans::true;
+using RYPE.backend.values::true;
+using RYPE.core.state::true;
+using RYPE.frontend.calls::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+using RYPE.frontend.literals::true;
+using RYPE.frontend.records::true;
+using RYPE.frontend.types::true;
+using RYPE.frontend.variants::true;
+
+func Expr(var int minimum {
+    glob ExprType;
+    glob VariantOwner;
+    glob KnownInt;
+    glob Precedence;
+    glob Operators;
+    glob Token;
+    var string left;
+    var string right;
+    var string op;
+    var int priority;
+    left = Func("Postfix");
+    priority = Func("lookup", Precedence, Token);
+    while priority >= minimum {
+        var string lhs = ExprType;
+        var int signedLeft = KnownInt;
+        op = Func("lookup", Operators, Token);
+        Func("Next");
+        if op == "is" {
+            left = Func("Pattern", left);
+            KnownInt = 1;
+        } else {
+            if op == "and" or op == "or" {
+                left = Func("Temp", Func("cat", "r_i(", Func("Truth", left), ")"));
+                if op == "or" {
+                    Func("emit", Func("cat", "if(!", left, ".n){\n"));
+                } else {
+                    Func("emit", Func("cat", "if(", left, ".n){\n"));
+                }
+                right = Func("Expr", priority + 1);
+                Func("emit", Func("cat", left, "=r_i(", Func("Truth", right), ");}\n"));
+                KnownInt = 1;
+            } else {
+                right = Func("Expr", priority + 1);
+                KnownInt = signedLeft and KnownInt;
+                // Two separately constructed variants compare by identity.
+                // Keep distinct objects if that difference can be observed,
+                // including through untyped functions and any bindings.
+                if VariantOwner != NILE and (op == "eq" or op == "ne") and Func("MayBeVariant", lhs) and Func("MayBeVariant", ExprType) {
+                    Func("put", Func("VariantRoot", VariantOwner), "boxed", 1);
+                }
+                if lhs == "any" or ExprType == "any" {
+                    ExprType = "any";
+                } else if lhs == "f32" or lhs == "f64" or ExprType == "f32" or ExprType == "f64" {
+                    ExprType = "f64";
+                } else {
+                    ExprType = "int";
+                }
+                if op == "mod" and Func("slice", right, 0, 4) == "r_i(" {
+                    op = "mod_const";
+                }
+                if KnownInt and (priority >= 8 or priority == 3) {
+                    op = Func("cat", "si_", op);
+                }
+                if priority == 3 {
+                    KnownInt = 1;
+                }
+                left = Func("Temp", Func("cat", "r_", op, "(", left, ",", right, ")"));
+            }
+        }
+        if priority <= 3 { ExprType = "bool"; }
+        priority = Func("lookup", Precedence, Token);
+    }
+    return left;
+})
+
+func Pattern(var string value {
+    glob NativeLeaf;
+    glob Offset;
+    var string ty;
+    var string result;
+    var string options;
+    var string item;
+    if Func("Accept", "NILE") {
+        return Func("Temp", Func("cat", "r_isnil(", value, ")"));
+    }
+    Func("Expect", "type");
+    NativeLeaf = 0;
+    Func("Expect", "(");
+    var int at = Offset;
+    ty = Func("Identifier");
+    if not Func("Scalar", ty) or ty == "any" {
+        Func("ErrorAt", at, "type pattern requires a concrete scalar type");
+    }
+    result = Func("cat", "r_is", ty, "(", value, ")");
+    options = "";
+    while Func("Accept", ",") {
+        item = Func("Expr", 1);
+        if options != "" {
+            options = Func("cat", options, "||");
+        }
+        options = Func("cat", options, "r_truth(r_eq(r_", ty, "(", value, "),", item, "))");
+    }
+    Func("Expect", ")");
+    if options != "" {
+        result = Func("cat", "r_i(r_truth(", result, ")&&(", options, "))");
+    }
+    return Func("Temp", result);
+})
+
+// Postfix operations bind more tightly than unary not, minus and bitwise ~.
+func Postfix( {
+    glob ExprType;
+    glob Token;
+    var string value = Func("Atom");
+    while Token == "[" or Token == "." or Token == "?" {
+        if Token == "?" {
+            value = Func("Propagate", value);
+        } else {
+            value = Func("Access", value, ExprType, 0);
+        }
+    }
+    return value;
+})
+
+func Atom( {
+    glob ExprType;
+    glob KnownInt;
+    glob Offset;
+    glob Records;
+    glob Kind;
+    glob Token;
+    var string name;
+    var string result;
+    var int at = Offset;
+    KnownInt = 0;
+    ExprType = "any";
+    if Func("Accept", "*") {
+        name = Func("Identifier");
+        return Func("ReadBinding", name, at, 1);
+    }
+    if Func("Accept", "~") {
+        result = Func("Postfix");
+        ExprType = "int";
+        KnownInt = 0;
+        return Func("Temp", Func("cat", "r_bnot(", result, ")"));
+    }
+    if Func("Accept", "(") {
+        result = Func("Expr", 1);
+        Func("Expect", ")");
+        return result;
+    }
+    if Func("Accept", "not") {
+        result = Func("Truth", Func("Postfix"));
+        ExprType = "bool";
+        KnownInt = 1;
+        return Func("Temp", Func("cat", "r_i(!", result, ")"));
+    }
+    if Func("Accept", "-") {
+        if Func("Accept", "9223372036854775808") {
+            ExprType = "int";
+            KnownInt = 1;
+            return "r_i(INT64_MIN)";
+        }
+        result = Func("Postfix");
+        return Func("Temp", Func("cat", "r_neg(", result, ")"));
+    }
+    if Func("Accept", "NILE") {
+        ExprType = "NILE";
+        return "r_nil()";
+    }
+    if Func("Accept", "SPACE") {
+        ExprType = "string";
+        return "r_lit(\" \")";
+    }
+    if Token == "Func" {
+        return Func("Call");
+    }
+    if Func("Accept", "get") {
+        result = Func("Get");
+        ExprType = "string";
+        KnownInt = 0;
+        return result;
+    }
+    if Kind is type(string, "number", "float", "string", "hex", "bits") or Token == "true" or Token == "false" {
+        ExprType = "int";
+        if Kind == "float" { ExprType = "f64"; }
+        if Kind == "string" { ExprType = "string"; }
+        if Kind == "name" { ExprType = "bool"; }
+        result = Func("Literal");
+        KnownInt = Func("slice", result, 0, 4) == "r_i(";
+        return result;
+    }
+    if Kind != "name" {
+        Func("Error", Func("cat", "expected an expression, found '", Token, "'"));
+    }
+    name = Func("Identifier");
+    if Token == ":" {
+        Func("Next");
+        Func("Expect", ":");
+        if name == "Result" { name = Func("ResultContext", at); }
+        return Func("ConstructVariant", name, Func("Identifier"), at);
+    }
+    if (name == "Ok" or name == "Err") and Token == "(" {
+        return Func("ConstructVariant", Func("ResultContext", at), name, at);
+    }
+    if Token == "{" and Func("lookup", Records, name) != NILE {
+        Func("RequireImport", Func("cat", "rt_", name), at);
+        if Func("lookup", Func("lookup", Records, name), "#enum") {
+            Func("ErrorAt", at, "construct an enum using Type::Variant");
+        }
+        result = Func("NewRecord", name, 1);
+        ExprType = name;
+        KnownInt = 0;
+        return result;
+    }
+    return Func("ReadBinding", name, at, 0);
+})
+
+func ReadBinding(var string name, var int at, deref {
+    glob WriteTarget;
+    glob Names;
+    glob Types;
+    glob Token;
+    glob ExprType;
+    glob KnownInt;
+    glob SnapshotLocals;
+    var string result = Func("Resolve", Names, name, at);
+    var string ty = Func("Resolve", Types, name, at);
+    Func("CheckAccess", result, WriteTarget, at);
+    if WriteTarget and deref and Func("slice", ty, 0, 5) != "&mut " {
+        Func("ErrorAt", at, "modifying a borrowed container requires &mut");
+    }
+    WriteTarget = 0;
+    if deref {
+        if not Func("IsRef", ty) {
+            Func("ErrorAt", at, "dereference requires a reference");
+        }
+        result = Func("cat", "(*", result, ")");
+        ty = Func("RefType", ty);
+    } else if Func("IsRef", ty) {
+        Func("ErrorAt", at, "dereference with * or pass to a reference parameter");
+    }
+    if Func("byte", ty, 0) == 33 {
+        ty = Func("slice", ty, 1, Func("len", ty));
+    }
+    if Token == "[" or Token == "." {
+        return Func("Access", result, ty, 0);
+    }
+    ExprType = ty;
+    KnownInt = ty is type(string, "int", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "uint32");
+    // A later argument may mutate this binding via &mut. Preserve the
+    // left-to-right value even if the C backend evaluates arguments in reverse.
+    if SnapshotLocals or Func("slice", result, 0, 2) != "v_" {
+        return Func("Temp", result);
+    }
+    return result;
+})
+
+func Get( {
+    var string op;
+    var string value;
+    Func("Expect", "(");
+    Func("Expect", "{");
+    if Func("Accept", "char1") {
+        op = "first";
+    } else {
+        Func("Expect", "allchar");
+        op = "rest";
+    }
+    Func("Expect", "from");
+    value = Func("Expr", 1);
+    if op == "rest" {
+        Func("Expect", "after");
+        Func("Expect", "char1");
+    }
+    Func("Expect", "}");
+    Func("Expect", ")");
+    return Func("Temp", Func("cat", "r_", op, "(", value, ")"));
+})

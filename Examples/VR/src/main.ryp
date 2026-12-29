@@ -1,0 +1,40 @@
+using RYPE.vr.openxr::true;
+
+// The host borrows one OpenXR input snapshot for each call.
+publ native func FrameTime(var buffer frame -> i64 {
+    return Func("XrTimeNs", frame);
+})
+
+publ native func HeadHeight(var buffer frame -> f64 {
+    return Func("XrPosition", frame, XrHead, XrY);
+})
+
+publ native func HandTrigger(var buffer frame, var i32 device -> f64 {
+    return Func("XrTrigger", frame, device);
+})
+
+publ native func Orientation(var buffer frame, var i32 device, axis -> f64 {
+    return Func("XrOrientation", frame, device, axis);
+})
+
+publ native func IsTracked(var buffer frame, var i32 device -> bool {
+    return Func("XrTracked", frame, device);
+})
+
+func Grabbing(var any frame, var int hand -> bool {
+    if not Func("XrTracked", frame, hand) { return false; }
+    if Func("XrSelect", frame, hand) { return true; }
+    var f64 trigger = Func("XrTrigger", frame, hand);
+    return not (trigger is NILE) and trigger >= 0.75;
+})
+
+// Return both hands' decisions in one call. Drop the grip on focus loss.
+publ native func GrabMask(var buffer frame -> i32 {
+    var bool focused = Func("XrFocused", frame);
+    if focused is NILE { return NILE; }
+    if not focused { return 0; }
+    var int mask = 0;
+    if Func("Grabbing", frame, XrLeft) { mask = 1; }
+    if Func("Grabbing", frame, XrRight) { mask = mask | 2; }
+    return mask;
+})

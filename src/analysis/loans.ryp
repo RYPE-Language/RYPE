@@ -1,0 +1,59 @@
+using RYPE.analysis.bindings::true;
+using RYPE.core.state::true;
+using RYPE.frontend.lexer::true;
+
+func IsRef(var string ty {
+    return Func("byte", ty, 0) == 38;
+})
+
+func RefType(var string ty {
+    if Func("slice", ty, 0, 5) == "&mut " {
+        return Func("slice", ty, 5, Func("len", ty));
+    }
+    return Func("slice", ty, 1, Func("len", ty));
+})
+
+// Track resolved bindings so shadowing never changes an existing loan.
+// Blocks and calls restore the original list head on exit.
+func CheckAccess(var string key, var int write, at {
+    glob Loans;
+    var any loan = Loans;
+    while loan != NILE {
+        if Func("lookup", loan, "key") == key {
+            if Func("lookup", loan, "mut") {
+                Func("ErrorAt", at, "binding is already mutably borrowed");
+            }
+            if write {
+                Func("ErrorAt", at, "cannot modify or exclusively borrow a shared binding");
+            }
+        }
+        loan = Func("lookup", loan, "outer");
+    }
+})
+
+func Borrow(var string ty {
+    glob Loans;
+    glob Names;
+    glob Types;
+    glob Offset;
+    var int at = Offset;
+    var int mutable = Func("slice", ty, 0, 5) == "&mut ";
+    var int address = Func("Accept", "&");
+    if address and Func("Accept", "mut") != mutable {
+        Func("ErrorAt", at, "borrow mutability does not match reference type");
+    }
+    var string name = Func("Identifier");
+    var string value = Func("Resolve", Names, name, at);
+    var string source = Func("Resolve", Types, name, at);
+    if (address and source != Func("RefType", ty)) or (not address and source != ty) {
+        Func("ErrorAt", at, Func("cat", "expected a borrow of type ", ty));
+    }
+    Func("CheckAccess", value, mutable, at);
+    var any loan = Func("table");
+    Func("put", loan, "key", value);
+    Func("put", loan, "mut", mutable);
+    Func("put", loan, "outer", Loans);
+    Loans = loan;
+    if not address { return value; }
+    return Func("cat", "&", value);
+})

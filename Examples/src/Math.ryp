@@ -1,0 +1,152 @@
+publ class Math(var u32 string Equation; {
+    var string Remaining;
+    var int Result;
+
+    publ func ProcessEquation( {
+        glob Equation;
+        glob Remaining;
+        glob Result;
+
+        Remaining = Equation;
+        Result = Func("ReadExpression");
+
+        if Remaining is type(string, "") {
+            return Result;
+        }
+        Result = NILE;
+        return NILE;
+    })
+
+    publ func SkipSpaces( {
+        glob Remaining;
+        while get({char1 from Remaining}) is type(string, SPACE) {
+            Remaining = get({allchar from Remaining after char1});
+        }
+    })
+
+
+    publ func ReadExpression( {
+        glob Remaining;
+        var int Number1;
+        var int Number2;
+        var string Operator;
+
+        Number1 = Func("ReadTerm");
+        if Number1 is NILE {
+            return NILE;
+        }
+
+        while get({char1 from Remaining}) is type(string, "+", "-") {
+            Operator = get({char1 from Remaining});
+            Remaining = get({allchar from Remaining after char1});
+            Number2 = Func("ReadTerm");
+            if Number2 is NILE {
+                return NILE;
+            }
+
+            if Operator is type(string, "+") {
+                Number1 = Func("Addition", Number1, Number2);
+            } else {
+                Number1 = Func("Subtraction", Number1, Number2);
+            }
+        }
+        return Number1;
+    })
+
+    publ func ReadTerm( {
+        glob Remaining;
+        var int Number1;
+        var int Number2;
+        var string Operator;
+
+        Number1 = Func("ReadFactor");
+        if Number1 is NILE {
+            return NILE;
+        }
+        Func("SkipSpaces");
+
+        while get({char1 from Remaining}) is type(string, "*", "/") {
+            Operator = get({char1 from Remaining});
+            Remaining = get({allchar from Remaining after char1});
+            Number2 = Func("ReadFactor");
+            if Number2 is NILE {
+                return NILE;
+            }
+
+            if Operator is type(string, "*") {
+                Number1 = Func("Multiplication", Number1, Number2);
+            } else {
+                Number1 = Func("Division", Number1, Number2);
+                if Number1 is NILE {
+                    return NILE;
+                }
+            }
+            Func("SkipSpaces");
+        }
+        return Number1;
+    })
+    
+    publ func ReadFactor( {
+        glob Remaining;
+        var int Number1;
+        var int Digit;
+
+        Func("SkipSpaces");
+        if get({char1 from Remaining}) is type(string, "+") {
+            Remaining = get({allchar from Remaining after char1});
+            return Func("ReadFactor");
+        }
+
+        if get({char1 from Remaining}) is type(string, "-") {
+            Remaining = get({allchar from Remaining after char1});
+            Number1 = Func("ReadFactor");
+            if Number1 is NILE {
+                return NILE;
+            }
+            return Func("Subtraction", 0, Number1);
+        }
+
+        if get({char1 from Remaining}) is type(string, "(") {
+            Remaining = get({allchar from Remaining after char1});
+            Number1 = Func("ReadExpression");
+            if Number1 is NILE {
+                return NILE;
+            }
+            if get({char1 from Remaining}) is type(string, ")") {
+                Remaining = get({allchar from Remaining after char1});
+                return Number1;
+            }
+            return NILE;
+        }
+
+        if get({char1 from Remaining}) is type(int) {
+            Number1 = 0;
+            while get({char1 from Remaining}) is type(int) {
+                Digit = get({char1 from Remaining});
+                Number1 = Number1 * 10 + Digit;
+                Remaining = get({allchar from Remaining after char1});
+            }
+            return Number1;
+        }
+        return NILE;
+    })
+
+    publ func Addition(var int First, Second {
+        return First + Second;
+    })
+
+    publ func Subtraction(var int First, Second {
+        return First - Second;
+    })
+
+    publ func Multiplication(var int First, Second {
+        return First * Second;
+    })
+
+    publ func Division(var int First, Second {
+        if Second is type(int, 0) {
+            return NILE;
+        }
+        return First / Second;
+    })
+})

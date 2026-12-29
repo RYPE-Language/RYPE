@@ -1,0 +1,62 @@
+using RYPE.analysis.identity::true;
+using RYPE.backend.library::true;
+using RYPE.core.builtins::true;
+using RYPE.core.state::true;
+using RYPE.frontend.declarations::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+
+// The C driver handles process arguments and the toolchain. All project
+// commands that compile or check sources share this entry point.
+publ func main( {
+    glob Pass;
+    glob File;
+    glob Arity;
+    glob Library;
+    glob Included;
+    glob Origins;
+    glob MainAt;
+    glob UsesVariants;
+    Func("InitCompiler");
+    Func("InitBuiltins");
+    Func("EmitPreamble");
+    Func("Imports");
+
+    // Collect every signature before resolving names and lowering bodies.
+    Pass = 1;
+    while Pass <= 2 {
+        File = 0;
+        while File < Func("files") {
+            if Func("lookup", Included, Func("str", File)) != 0 {
+                Func("Unit");
+            }
+            File = File + 1;
+        }
+        if UsesVariants {
+            // Keep the shared constructor even under --exclude Unused.
+            if Library { Func("section", "r_api"); } else { Func("section", "rf_main"); }
+            Func("VariantPolicy");
+        }
+        Pass = Pass + 1;
+    }
+    // A source package can export just types. It must leave the entry
+    // point to the consuming application. Mode 2 is RYPE_PACKAGE_CHECK.
+    if Library == 2 {
+        if Func("lookup", Arity, "main") != NILE {
+            File = Func("lookup", Origins, "rf_main");
+            Func("ErrorAt", MainAt, "packages cannot define main. Move reusable code to a library project");
+        }
+        return;
+    }
+    if Library {
+        Func("EmitLibrary");
+    } else {
+        if Func("lookup", Arity, "main") != 0 {
+            File = Func("lookup", Origins, "rf_main");
+            if File == NILE {
+                File = 0;
+            }
+            Func("ErrorAt", MainAt, "expected a function named main with no parameters");
+        }
+    }
+})

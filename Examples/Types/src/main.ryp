@@ -1,0 +1,31 @@
+// The sensor reports half-degree steps. Correct each sample before averaging.
+const f32 Step = 0.5;
+
+struct Report( {
+    var u16 count;
+    var f64 mean;
+    var bool ready;
+})
+
+func Calibrate(var &mut i32 sample, var &i32 offset {
+    *sample = *sample + *offset;
+})
+
+publ func main( {
+    var [i16; 4] readings = [-2, 12, 25, 45];
+    var i32 offset = 1;
+    var i64 total = 0;
+    var Report report = Report { count: 0, mean: 0.0, ready: false };
+    while report.count < Func("len", readings) {
+        var i32 sample = readings[report.count];
+        Func("Calibrate", &mut sample, &offset);
+        total = total + sample;
+        report.count = report.count + 1;
+    }
+    if report.count > 0 {
+        report.mean = total * Step / report.count;
+        report.ready = true;
+    }
+    if not report.ready { return "No samples"; }
+    return Func("cat", report.count, " samples, mean ", report.mean, " C");
+})

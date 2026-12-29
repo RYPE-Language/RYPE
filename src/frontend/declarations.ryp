@@ -1,0 +1,267 @@
+using RYPE.analysis.bindings::true;
+using RYPE.analysis.loans::true;
+using RYPE.backend.library::true;
+using RYPE.backend.values::true;
+using RYPE.core.state::true;
+using RYPE.frontend.foreign::true;
+using RYPE.frontend.functions::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+using RYPE.frontend.literals::true;
+using RYPE.frontend.records::true;
+using RYPE.frontend.types::true;
+using RYPE.frontend.variants::true;
+
+func Unit( {
+    glob File;
+    glob Source;
+    glob Cursor;
+    glob Owner;
+    glob Kind;
+    glob PublicClass;
+    glob Body;
+    glob Permissions;
+    glob Allowed;
+    var int visible;
+    Source = Func("input", File);
+    Cursor = Func("lookup", Body, Func("str", File));
+    Allowed = Func("lookup", Permissions, Func("str", File));
+    Owner = "";
+    Func("Next");
+    while Kind != "end" {
+        visible = Func("Accept", "publ");
+        if Func("Accept", "extern") {
+            Func("Foreign", visible);
+        } else if Func("Accept", "enum") {
+            Func("EnumDecl");
+        } else if Func("Accept", "struct") {
+            Func("Record");
+        } else if Func("Accept", "const") {
+            Func("GlobalConst");
+        } else if Func("Accept", "class") {
+            PublicClass = visible;
+            Func("Class");
+        } else {
+            if Func("Accept", "var") {
+                Func("Field");
+            } else {
+                var int direct = Func("Accept", "native");
+                if direct and not visible {
+                    Func("Error", "native functions must be public");
+                }
+                Func("Expect", "func");
+                Func("Function", visible, direct);
+            }
+        }
+    }
+})
+
+func GlobalConst( {
+    glob Pass;
+    glob Constants;
+    glob Fields;
+    glob Offset;
+    glob WideLiteral;
+    var string ty = Func("TypeName");
+    if not Func("Scalar", ty) {
+        Func("Error", "constant requires a scalar type");
+    }
+    var int at = Offset;
+    var string name = Func("Identifier");
+    Func("Expect", "=");
+    WideLiteral = ty == "u64";
+    var string value = Func("Literal");
+    WideLiteral = 0;
+    Func("Expect", ";");
+    if Pass == 1 {
+        if Func("lookup", Constants, name) != NILE or Func("lookup", Fields, Func("cat", ".", name)) != NILE {
+            Func("ErrorAt", at, "duplicate constant or global");
+        }
+        Func("put", Constants, name, Func("cat", "!", ty));
+        Func("Definition", Func("cat", "rk_", name));
+        Func("emit", Func("cat", "static V rk_", name, "(void){return ", Func("Cast", ty, value), ";}\n"));
+    }
+})
+
+func AddField(var string name, var string ty, var int at {
+    glob Pass;
+    glob Owner;
+    glob Fields;
+    glob Library;
+    glob GlobalNames;
+    glob GlobalCount;
+    glob Constants;
+    var string key;
+    if Func("IsRef", ty) {
+        Func("ErrorAt", at, "references cannot be stored in globals or fields");
+    }
+    if Pass == 1 {
+        key = Func("cat", Owner, ".", name);
+        if Func("lookup", Fields, key) != NILE or (Owner == "" and Func("lookup", Constants, name) != NILE) {
+            Func("ErrorAt", at, Func("cat", "duplicate field '", name, "'"));
+        }
+        Func("put", Fields, key, ty);
+        if Owner == "" {
+            if Library {
+                Func("put", GlobalNames, Func("str", GlobalCount), name);
+                GlobalCount = GlobalCount + 1;
+            }
+            Func("Definition", Func("cat", "rg_", name));
+            if Library {
+                Func("emit", Func("cat", "static R_TLS V rg_", name, ";\n"));
+            } else {
+                Func("emit", Func("cat", "static V rg_", name, ";\n"));
+            }
+        } else {
+            Func("emit", Func("cat", "V f_", name, ";\n"));
+        }
+    }
+})
+
+func Field( {
+    glob Offset;
+    var string ty;
+    ty = Func("TypeName");
+    var int at = Offset;
+    Func("AddField", Func("Identifier"), ty, at);
+    while Func("Accept", ",") {
+        at = Offset;
+        Func("AddField", Func("Identifier"), ty, at);
+    }
+    Func("Expect", ";");
+})
+
+func Class( {
+    glob Offset;
+    glob Pass;
+    glob Owner;
+    glob Classes;
+    glob Token;
+    var string name;
+    var string ty;
+    var string params;
+    var string init;
+    var int count;
+    var int visible;
+    var int at = Offset;
+    Owner = Func("Identifier");
+    count = 0;
+    params = "";
+    init = "";
+    if Pass == 1 {
+        if Func("lookup", Classes, Owner) != NILE {
+            Func("ErrorAt", at, Func("cat", "duplicate class '", Owner, "'"));
+        }
+        Func("Definition", Func("cat", "rs_", Owner));
+        Func("emit", Func("cat", "struct rs_", Owner, "{int unused;\n"));
+    }
+    Func("Expect", "(");
+    while Token != "{" {
+        if Func("Accept", "var") {
+            ty = Func("TypeName");
+        } else {
+            if count == 0 {
+                Func("Error", "expected var in class parameters");
+            }
+        }
+        at = Offset;
+        name = Func("Identifier");
+        if not Func("Scalar", ty) and ty != "uint32" and ty != "str32" and Func("byte", ty, 0) != 91 {
+            Func("ErrorAt", at, "expected a scalar or array constructor argument");
+        }
+        Func("AddField", name, ty, at);
+        if count > 0 {
+            params = Func("cat", params, ",");
+        }
+        params = Func("cat", params, "V c_", count);
+        init = Func("cat", init, "ctx.f_", name, "=", Func("Cast", ty, Func("cat", "c_", count)), ";\n");
+        count = count + 1;
+        if not Func("Accept", ",") {
+            Func("Expect", ";");
+        }
+    }
+    Func("Expect", "{");
+    while Func("Accept", "var") {
+        Func("Field");
+    }
+    if Pass == 1 {
+        Func("put", Classes, Owner, count);
+        if count == 0 {
+            params = "void";
+        }
+        Func("emit", Func("cat", "};\nstatic struct rs_", Owner, " ri_", Owner, "(", params, "){\nstruct rs_", Owner, " ctx={0};\n", init, "return ctx;}\n"));
+    }
+    while Token != "}" {
+        visible = Func("Accept", "publ");
+        Func("Expect", "func");
+        Func("Function", visible, 0);
+    }
+    Func("Expect", "}");
+    Func("Expect", ")");
+    Owner = "";
+})
+
+func WrapperName(var string name {
+    glob Owner;
+    return Func("cat", "rx_", Func("len", Owner), "_", Owner, "_", name);
+})
+
+// A qualified call constructs a fresh instance with its own field storage.
+// Inside the method unqualified sibling calls pass the same context pointer.
+func Wrapper(var string name, var string symbol, var int count, var int at {
+    glob ParamRefs;
+    glob Returns;
+    glob ReturnType;
+    glob Owner;
+    glob Classes;
+    glob PublicClass;
+    glob Library;
+    var int fields;
+    var int i;
+    var string ctor;
+    var string signature;
+    var string actual;
+    var string target;
+    fields = Func("lookup", Classes, Owner);
+    target = Func("WrapperName", name);
+    Func("Definition", target);
+    Func("depend", symbol);
+    Func("Register", Func("cat", Owner, ".", name), fields + count, target, at);
+    if ReturnType != NILE { Func("put", Returns, target, ReturnType); }
+    var any methodTypes = Func("lookup", ParamRefs, symbol);
+    var any callTypes;
+    if methodTypes != NILE {
+        callTypes = Func("table");
+        Func("put", ParamRefs, target, callTypes);
+    }
+    if Library and PublicClass {
+        Func("Expose", Func("cat", Owner, ".", name), target, fields + count);
+    }
+    i = 0;
+    signature = "";
+    actual = "";
+    ctor = "";
+    while i < fields + count {
+        if i > 0 {
+            signature = Func("cat", signature, ",");
+        }
+        signature = Func("cat", signature, "V a", i);
+        if i < fields {
+            if i > 0 {
+                ctor = Func("cat", ctor, ",");
+            }
+            ctor = Func("cat", ctor, "a", i);
+        } else {
+            actual = Func("cat", actual, ",a", i);
+            if methodTypes != NILE {
+                var string context = Func("lookup", methodTypes, Func("cat", ":", i - fields));
+                if context != NILE { Func("put", callTypes, Func("cat", ":", i), context); }
+            }
+        }
+        i = i + 1;
+    }
+    if signature == "" {
+        signature = "void";
+    }
+    Func("emit", Func("cat", "static V ", target, "(", signature, "){\nstruct rs_", Owner, " ctx=ri_", Owner, "(", ctor, ");\nreturn ", symbol, "(&ctx", actual, ");}\n"));
+})

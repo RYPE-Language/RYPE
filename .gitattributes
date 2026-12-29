@@ -1,0 +1,37 @@
+# Keep source and scripts consistent across platforms.
+* text=auto eol=lf
+*.ryp text diff linguist-detectable=true
+*.toml text
+*.ps1 text
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Images, packaged extensions and bytecode must round-trip byte for byte.
+*.png binary
+*.ico binary
+*.vsix binary
+*.ryb binary
+*.rypp binary
+*.bin binary
+*.zip binary
+
+# Native and host-language artifacts
+*.exe binary
+*.out binary
+*.dll binary
+*.so binary
+*.so.[0-9]* binary
+*.dylib binary
+*.a binary
+*.lib binary
+*.exp binary
+*.o binary
+*.obj binary
+*.pdb binary
+*.ilk binary
+*.pch binary
+*.iobj binary
+*.ipdb binary
+*.node binary
+*.jar binary
+*.class binary

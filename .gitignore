@@ -1,0 +1,67 @@
+# Each RYPE project writes generated C, executables and cross builds here.
+target/
+*.ryb
+*.vsix
+
+# Packaging copies the root logo here for local extension development.
+/editor/vscode/RYPE.png
+
+# Native build products outside project target directories
+.zig-cache/
+zig-out/
+*.exe
+*.bin
+*.out
+*.dll
+*.so
+*.so.[0-9]*
+*.dylib
+*.a
+*.lib
+*.exp
+*.o
+*.obj
+*.pdb
+*.ilk
+*.pch
+*.iobj
+*.ipdb
+*.dSYM/
+
+# Host integrations
+/integrations/csharp/bin/
+/integrations/csharp/obj/
+.gradle/
+*.class
+*.jar
+node_modules/
+*.node
+*.tsbuildinfo
+.venv/
+__pycache__/
+*.py[cod]
+
+# Keep the shared VS Code project settings.
+/.vscode/*
+!/.vscode/settings.json
+!/.vscode/extensions.json
+!/.vscode/tasks.json
+!/.vscode/launch.json
+.vs/
+.idea/
+*.suo
+*.user
+*.swp
+*~
+
+# Local configuration, logs and OS metadata
+.env
+.env.local
+.env.*.local
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+.codex-attachments/

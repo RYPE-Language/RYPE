@@ -1,0 +1,68 @@
+using RYPE.core.state::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+
+func Register(var string name, var int count, var string symbol, var int at {
+    glob Arity;
+    glob Target;
+    glob MainAt;
+    if Func("lookup", Arity, name) != NILE {
+        Func("ErrorAt", at, Func("cat", "duplicate function '", name, "'"));
+    }
+    if name == "main" {
+        MainAt = at;
+    }
+    Func("put", Arity, name, count);
+    Func("put", Target, name, symbol);
+})
+
+func Bind(var string name, var string lvalue, var string ty, var int at {
+    glob NativeLeaf;
+    glob ScopeLocals;
+    glob ScopeDepth;
+    glob Names;
+    glob Types;
+    // A native buffer is a checked view of the caller's bytes. Reading it
+    // needs no allocator. Owned arrays, dynamic values and calls that may
+    // allocate still require the guarded wrapper.
+    if NativeLeaf {
+        var string base = ty;
+        if Func("byte", base, 0) == 33 { base = Func("slice", base, 1, Func("len", base)); }
+        NativeLeaf = base is type(string, "int", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "string", "ptr", "buffer");
+    }
+    if Func("lookup", Names, name) != NILE {
+        Func("ErrorAt", at, Func("cat", "duplicate local '", name, "'"));
+    }
+    Func("put", Names, name, lvalue);
+    Func("put", Types, name, ty);
+    if ScopeLocals != NILE {
+        Func("put", ScopeLocals, lvalue, ScopeDepth);
+    }
+})
+
+func Resolve(var any bindings, var string name, var int at {
+    glob NativeLeaf;
+    glob Constants;
+    glob Types;
+    var int wantType = bindings == Types;
+    var string found;
+    while bindings != NILE {
+        found = Func("lookup", bindings, name);
+        if found != NILE {
+            return found;
+        }
+        bindings = Func("lookup", bindings, "");
+    }
+    var string ty = Func("lookup", Constants, name);
+    if ty != NILE {
+        NativeLeaf = 0;
+        var string symbol = Func("cat", "rk_", name);
+        Func("RequireImport", symbol, at);
+        Func("depend", symbol);
+        if wantType {
+            return ty;
+        }
+        return Func("cat", symbol, "()");
+    }
+    Func("ErrorAt", at, Func("cat", "undefined variable '", name, "' (use glob for shared variables)"));
+})

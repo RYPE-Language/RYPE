@@ -1,0 +1,151 @@
+using RYPE.analysis.bindings::true;
+using RYPE.backend.native::true;
+using RYPE.core.state::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+
+// Only fixed-width C values and call-scoped views cross this boundary.
+func NativeType(var int result {
+    glob Offset;
+    var int at = Offset;
+    var string ty = Func("Identifier");
+    if ty is type(string, "int", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "ptr") {
+        return ty;
+    }
+    if result and ty == "void" {
+        return ty;
+    }
+    if not result and (ty == "buffer" or ty == "string") {
+        return ty;
+    }
+    Func("ErrorAt", at, Func("cat", "unsupported native type '", ty, "'"));
+})
+
+// Only literal basenames and C identifiers reach the generated loader call.
+// This also excludes embedded escapes, directory traversal and search paths.
+func ForeignName(var int library {
+    glob Token;
+    glob Kind;
+    var int end = Func("len", Token) - 1;
+    if Kind != "string" or end < 2 or end > 241 {
+        Func("Error", "expected a quoted native name of 1 to 240 bytes");
+    }
+    var int i = 1;
+    while i < end {
+        var int c = Func("byte", Token, i);
+        var int valid = Func("Letter", c) or ((library or i > 1) and Func("Decimal", c));
+        if library and i > 1 and i + 1 < end and (c == 45 or c == 46) { valid = 1; }
+        if not valid {
+            if library { Func("Error", "expected a native library filename without a path"); }
+            Func("Error", "expected a native symbol name using C identifier characters");
+        }
+        i = i + 1;
+    }
+    var string name = Token;
+    Func("Next");
+    return name;
+})
+
+// Extern declarations describe ordinary nonvariadic C functions. Conversions
+// and bounds checks run before the dynamic loader or callee sees any input.
+func Foreign(var int visible {
+    glob File;
+    glob Pass;
+    glob Returns;
+    glob ParamRefs;
+    glob Offset;
+    glob Token;
+    if visible { Func("Error", "an extern function cannot be exported"); }
+    Func("Expect", "func");
+    var int at = Offset;
+    var string name = Func("Identifier");
+    if name == "main" { Func("ErrorAt", at, "main cannot be an extern function"); }
+    var string symbol = Func("cat", "rf_", name);
+    var string params = "";
+    var string cparams = "";
+    var string checks = "";
+    var string args = "";
+    var string ty;
+    var any names = Func("table");
+    var any writes;
+    var int count = 0;
+    Func("Expect", "(");
+    while Token != "->" {
+        if count > 0 { Func("Expect", ","); }
+        if Func("Accept", "var") {
+            ty = Func("NativeType", 0);
+        } else if count == 0 {
+            Func("Error", "expected var in extern function parameters");
+        }
+        var int paramAt = Offset;
+        var string param = Func("Identifier");
+        if Func("lookup", names, param) { Func("ErrorAt", paramAt, "duplicate extern parameter"); }
+        Func("put", names, param, 1);
+        if Pass == 1 {
+            var string arg = Func("cat", "a", count);
+            var string comma = "";
+            if count > 0 { comma = ","; }
+            params = Func("cat", params, comma, "V ", arg);
+            cparams = Func("cat", cparams, comma, Func("CType", ty));
+            checks = Func("cat", checks, arg, "=r_", ty, "(", arg, ");if(!", arg, ".tag)return r_nil();\n");
+            args = Func("cat", args, comma);
+            if ty == "buffer" or ty == "string" {
+                cparams = Func("cat", cparams, ",size_t");
+                if ty == "buffer" {
+                    if writes == NILE {
+                        writes = Func("table");
+                        Func("put", ParamRefs, symbol, writes);
+                    }
+                    Func("put", writes, Func("cat", "!", count), 1);
+                    checks = Func("cat", checks, "RArray *b", count, "=r_live_array(", arg, ");\n");
+                    args = Func("cat", args, "b", count, "->data,b", count, "->count");
+                } else {
+                    args = Func("cat", args, arg, ".s,r_len(", arg, ")");
+                }
+            } else {
+                var string field = "n";
+                if ty == "ptr" { field = "ptr"; }
+                if ty == "f32" or ty == "f64" { field = "d"; }
+                if ty == "u64" { field = "w"; }
+                args = Func("cat", args, "(", Func("CType", ty), ")", arg, ".", field);
+            }
+        }
+        count = count + 1;
+    }
+    Func("Expect", "->");
+    var string result = Func("NativeType", 1);
+    Func("Expect", ")");
+    Func("Expect", "from");
+    var string library = Func("ForeignName", 1);
+    var string entry = Func("cat", "\"", name, "\"");
+    if Func("Accept", "as") { entry = Func("ForeignName", 0); }
+    Func("Expect", ";");
+    if Pass != 1 { return; }
+    Func("Register", name, count, symbol, at);
+    Func("put", Returns, symbol, result);
+    Func("Definition", symbol);
+    Func("depend", "r_import");
+    // SDL's enumeration array must be released by SDL. Keep the small
+    // adapter with its module and prune it with the other imports.
+    if entry == "\"rype_gamepad_id\"" and library == "\"SDL3\"" and Func("module", File) == "RYPE.gamepad.controller" {
+        Func("depend", "r_gamepad");
+        if count != 1 or ty != "u32" or result != "u32" {
+            Func("ErrorAt", at, "gamepad enumeration requires a u32 index and u32 result");
+        }
+        Func("emit", Func("cat", "#include \"../src/gamepad/discover.h\"\nstatic V ", symbol, "(", params, "){\n", checks,
+            "return r_i(rype_gamepad_id(", args, "));\n}\n"));
+        return;
+    }
+    if count == 0 { params = "void"; cparams = "void"; }
+    Func("emit", Func("cat", "static V ", symbol, "(", params, "){\n", checks,
+        "typedef ", Func("CType", result), " (*Fn)(", cparams, ");\n",
+        "static RImport slot={0};\nFn fn=(Fn)r_import(&slot,", library, ",", entry, ");\n",
+        "if(!fn)return r_nil();\n"));
+    if result == "void" {
+        Func("emit", Func("cat", "fn(", args, ");return r_void();\n}\n"));
+    } else {
+        Func("emit", Func("cat", Func("CType", result), " v=fn(", args, ");\n"));
+        if result == "bool" { Func("emit", "if(v>1)return r_nil();\n"); }
+        Func("emit", Func("cat", "return ", Func("NativeValue", result, "v"), ";\n}\n"));
+    }
+})

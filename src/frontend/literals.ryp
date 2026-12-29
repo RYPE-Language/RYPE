@@ -1,0 +1,87 @@
+using RYPE.core.state::true;
+using RYPE.frontend.lexer::true;
+
+func RadixLiteral( {
+    glob Kind;
+    glob Token;
+    var int n = Func("len", Token);
+    var string digits = Func("slice", Token, 2, n);
+    if n == 2 {
+        Func("Error", "expected digits after base prefix");
+    }
+    if Kind == "bits" {
+        if n > 66 {
+            Func("Error", "binary literal exceeds 64 bits");
+        }
+        var int i = 2;
+        var int value = 0;
+        digits = "";
+        while i < n {
+            var int bit = Func("byte", Token, i) - 48;
+            if bit > 1 or bit < 0 {
+                Func("Error", "invalid binary digit");
+            }
+            value = value * 2 + bit;
+            i = i + 1;
+            if (n - i) % 4 == 0 {
+                digits = Func("cat", digits, Func("slice", "0123456789abcdef", value, value + 1));
+                value = 0;
+            }
+        }
+    }
+    if Func("len", digits) > 16 {
+        Func("Error", "hex literal exceeds 64 bits");
+    }
+    Func("Next");
+    if Func("len", digits) == 16 and Func("byte", digits, 0) >= 56 {
+        return Func("cat", "r_u(0x", digits, "ULL)");
+    }
+    return Func("cat", "r_i(0x", digits, "LL)");
+})
+
+func Literal( {
+    glob Token;
+    glob Kind;
+    glob WideLiteral;
+    var string text = Token;
+    if Func("Accept", "-") {
+        if Func("Accept", "9223372036854775808") {
+            return "r_i(INT64_MIN)";
+        }
+        return Func("cat", "r_neg(", Func("Literal"), ")");
+    }
+    if Kind == "hex" or Kind == "bits" {
+        return Func("RadixLiteral");
+    }
+    if Kind == "float" {
+        Func("Next");
+        return Func("cat", "r_float(", text, ")");
+    }
+    if Kind == "number" {
+        var int number = Func("int", text);
+        if number == NILE {
+            var int n = Func("len", text);
+            if WideLiteral and n <= 20 {
+                var int prefix = Func("int", Func("slice", text, 0, n - 1));
+                if prefix < 1844674407370955161 or (prefix == 1844674407370955161 and Func("byte", text, n - 1) <= 53) {
+                    Func("Next");
+                    return Func("cat", "r_u(", prefix, Func("slice", text, n - 1, n), "ULL)");
+                }
+            }
+            Func("Error", "integer literal out of range");
+        }
+        Func("Next");
+        return Func("cat", "r_i(", number, "LL)");
+    }
+    if Kind == "string" {
+        Func("Next");
+        return Func("cat", "r_lit(", text, ")");
+    }
+    if Func("Accept", "true") {
+        return "r_boolean(1)";
+    }
+    if Func("Accept", "false") {
+        return "r_boolean(0)";
+    }
+    Func("Error", "expected a literal");
+})

@@ -1,0 +1,4 @@
+[RYPE]
+Project = "Decode"
+Version = "0.1.0"
+Description = "Decode and execute a small instruction stream with typed errors."

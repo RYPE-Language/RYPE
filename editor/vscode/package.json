@@ -1,0 +1,77 @@
+{
+  "name": "rype-vscode",
+  "displayName": "RYPE",
+  "license": "Apache-2.0",
+  "description": "Live compiler errors, syntax highlighting, snippets and symbol navigation for RYPE.",
+  "publisher": "rype-lang",
+  "version": "0.9.0",
+  "icon": "RYPE.png",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "activationEvents": ["workspaceContains:RYPE.toml"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "The compiler can only run in trusted workspaces."
+    },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "languages": [{
+      "id": "rype",
+      "aliases": ["RYPE", "rype"],
+      "extensions": [".ryp"],
+      "icon": { "light": "./RYPE.png", "dark": "./RYPE.png" },
+      "configuration": "./language-configuration.json"
+    }, {
+      "id": "rype-bytecode",
+      "aliases": ["RYPE Bytecode"],
+      "extensions": [".ryb"],
+      "icon": { "light": "./RYPE.png", "dark": "./RYPE.png" }
+    }],
+    "iconThemes": [{
+      "id": "rype-icons",
+      "label": "RYPE",
+      "path": "./rype-icon-theme.json"
+    }],
+    "grammars": [{
+      "language": "rype",
+      "scopeName": "source.rype",
+      "path": "./syntaxes/rype.tmLanguage.json"
+    }],
+    "snippets": [{ "language": "rype", "path": "./snippets/rype.json" }],
+    "commands": [{
+      "command": "rype.check",
+      "category": "RYPE",
+      "title": "Check Project",
+      "enablement": "isWorkspaceTrusted && editorLangId == rype"
+    }],
+    "configuration": {
+      "title": "RYPE",
+      "properties": {
+        "rype.diagnostics": {
+          "type": "string",
+          "scope": "resource",
+          "enum": ["onType", "onSave", "off"],
+          "default": "onType",
+          "description": "When to check a trusted RYPE project for errors. Check Project is always available in trusted workspaces.",
+          "enumDescriptions": [
+            "Check on open, after a brief pause in typing and on save.",
+            "Check saved files on open and on save.",
+            "Only check when you run RYPE: Check Project."
+          ]
+        },
+        "rype.compilerPath": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Absolute path to a RYPE CLI to use instead of the bundled Windows x64 checker. Live checks require support for check --stdin."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "package": "node pack.js"
+  }
+}

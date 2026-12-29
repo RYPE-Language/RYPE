@@ -1,0 +1,10 @@
+extern func Abs(var i32 value -> i32) from "c" as "abs";
+extern func sqrt(var f64 value -> f64) from "m";
+
+publ func main( {
+    var i32 area = Func("Abs", -1764);
+    if area is NILE { return "C library unavailable"; }
+    var f64 side = Func("sqrt", area);
+    if side is NILE { return "Math library unavailable"; }
+    return side;
+})

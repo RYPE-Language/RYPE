@@ -1,0 +1,61 @@
+publ native func Add(var i64 a, b -> i64 {
+    return a + b;
+})
+
+// A native export is also an ordinary RYPE function inside this library.
+publ native func Sum(var i8 a, var u8 b, var i16 c, var u16 d, var i32 e, var u32 f -> i64 {
+    return Func("Add", a + b + c, d + e + f);
+})
+
+publ native func Unsigned(var u64 value -> u64 {
+    return value;
+})
+
+publ native func Scale(var f32 value, var f64 factor -> f64 {
+    return value * factor;
+})
+
+publ native func Flag(var bool value -> bool {
+    return value;
+})
+
+publ native func ByteAt(var string text, var u32 index -> u8 {
+    return Func("byte", text, index);
+})
+
+// C owns the storage. Borrow it for the duration of this call.
+publ native func SetFirst(var buffer bytes, var u8 value -> i64 {
+    if Func("free", bytes) != NILE { return -1; }
+    if Func("resize", bytes, 8) != NILE { return -2; }
+    var i64 count = Func("len", bytes);
+    if count > 0 { bytes[0] = value; }
+    return count;
+})
+
+publ native func Clear(var buffer bytes -> void {
+    Func("fill", bytes, 0);
+    return;
+})
+
+publ native func Echo(var ptr context -> ptr {
+    return context;
+})
+
+// Each host call should see a fresh global, even after a panic.
+var i64 Saved;
+
+publ native func Next(var i64 value -> i64 {
+    glob Saved;
+    if Saved != NILE { return -1; }
+    Saved = value;
+    return Func("Add", Saved, 1);
+})
+
+// Exercise three failure paths, including the runtime call-depth guard.
+publ native func Fail(var i32 mode -> i64 {
+    glob Saved;
+    Saved = 99;
+    if mode == 0 { return NILE; }
+    if mode == 1 { return "wrong result type"; }
+    return Func("Fail", mode);
+})

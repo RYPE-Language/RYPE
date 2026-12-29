@@ -1,0 +1,5 @@
+[RYPE]
+Project = "Bench"
+Version = "0.0.0.0"
+Description = "Integer loop for the RYPE and Rust comparison."
+RYPE = "0.0.0.0"

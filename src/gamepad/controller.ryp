@@ -1,0 +1,136 @@
+// SDL3 indexes buttons by physical position across controller layouts.
+const i32 PadSouth = 0;
+const i32 PadEast = 1;
+const i32 PadWest = 2;
+const i32 PadNorth = 3;
+const i32 PadBack = 4;
+const i32 PadGuide = 5;
+const i32 PadStart = 6;
+const i32 PadLeftStick = 7;
+const i32 PadRightStick = 8;
+const i32 PadLeftShoulder = 9;
+const i32 PadRightShoulder = 10;
+const i32 PadUp = 11;
+const i32 PadDown = 12;
+const i32 PadLeft = 13;
+const i32 PadRight = 14;
+const i32 PadMisc = 15;
+const i32 PadRightPaddle1 = 16;
+const i32 PadLeftPaddle1 = 17;
+const i32 PadRightPaddle2 = 18;
+const i32 PadLeftPaddle2 = 19;
+const i32 PadTouchpad = 20;
+
+const i32 PadLeftX = 0;
+const i32 PadLeftY = 1;
+const i32 PadRightX = 2;
+const i32 PadRightY = 3;
+const i32 PadLeftTrigger = 4;
+const i32 PadRightTrigger = 5;
+
+const u32 PadSubsystem = 0x2000;
+extern func PadInitSDL(var u32 flags -> bool) from "SDL3" as "SDL_InitSubSystem";
+extern func PadQuitSDL(var u32 flags -> void) from "SDL3" as "SDL_QuitSubSystem";
+extern func PadUpdateSDL( -> void) from "SDL3" as "SDL_UpdateGamepads";
+extern func PadIDAt(var u32 index -> u32) from "SDL3" as "rype_gamepad_id";
+extern func PadOpenSDL(var u32 id -> ptr) from "SDL3" as "SDL_OpenGamepad";
+extern func PadGetSDL(var u32 id -> ptr) from "SDL3" as "SDL_GetGamepadFromID";
+extern func PadConnectedSDL(var ptr pad -> bool) from "SDL3" as "SDL_GamepadConnected";
+extern func PadCloseSDL(var ptr pad -> void) from "SDL3" as "SDL_CloseGamepad";
+extern func PadTypeSDL(var ptr pad -> i32) from "SDL3" as "SDL_GetGamepadType";
+extern func PadLabelSDL(var ptr pad, var i32 button -> i32) from "SDL3" as "SDL_GetGamepadButtonLabel";
+extern func PadButtonSDL(var ptr pad, var i32 button -> bool) from "SDL3" as "SDL_GetGamepadButton";
+extern func PadAxisSDL(var ptr pad, var i32 axis -> i16) from "SDL3" as "SDL_GetGamepadAxis";
+
+publ class Gamepad( {
+    publ func Init( -> bool {
+        return Func("PadInitSDL", PadSubsystem);
+    })
+
+    publ func Quit( -> void {
+        Func("PadQuitSDL", PadSubsystem);
+    })
+
+    publ func Update( -> void {
+        Func("PadUpdateSDL");
+    })
+
+    // Keep the stable SDL instance ID so lookups stay valid across hotplug.
+    // Discovery and its temporary ID array are only needed when opening.
+    publ func Open(var u32 index -> u32 {
+        var u32 id = Func("PadIDAt", index);
+        if not id or not Func("PadOpenSDL", id) { return NILE; }
+        return id;
+    })
+
+    publ func Close(var u32 id -> void {
+        if id {
+            var any pad = Func("PadGetSDL", id);
+            if pad { Func("PadCloseSDL", pad); }
+        }
+    })
+
+    func Live(var u32 id -> any {
+        if not id { return NILE; }
+        var any pad = Func("PadGetSDL", id);
+        if pad and Func("PadConnectedSDL", pad) { return pad; }
+        return NILE;
+    })
+
+    publ func Connected(var u32 id -> bool {
+        return not (Func("Live", id) is NILE);
+    })
+
+    // Convenience for a single player. Retain the returned ID each time.
+    publ func Refresh(var u32 id, index -> u32 {
+        if Func("Connected", id) { return id; }
+        Func("Close", id);
+        return Func("Open", index);
+    })
+
+    publ func Family(var u32 id -> string {
+        var any pad = Func("Live", id);
+        if not pad { return NILE; }
+        var i32 kind = Func("PadTypeSDL", pad);
+        if kind is NILE { return NILE; }
+        if kind >= 2 and kind <= 3 { return "Xbox"; }
+        if kind >= 4 and kind <= 6 { return "PlayStation"; }
+        if kind >= 7 and kind <= 11 { return "Nintendo"; }
+        return "Other";
+    })
+
+    publ func Label(var u32 id, var i32 button -> string {
+        var any pad = Func("Live", id);
+        if not pad or button is NILE or button < PadSouth or button > PadNorth { return NILE; }
+        var i32 label = Func("PadLabelSDL", pad, button);
+        if label == 1 { return "A"; }
+        if label == 2 { return "B"; }
+        if label == 3 { return "X"; }
+        if label == 4 { return "Y"; }
+        if label == 5 { return "Cross"; }
+        if label == 6 { return "Circle"; }
+        if label == 7 { return "Square"; }
+        if label == 8 { return "Triangle"; }
+        return NILE;
+    })
+
+    publ func Button(var u32 id, var i32 button -> bool {
+        var any pad = Func("Live", id);
+        if not pad or button is NILE or button < PadSouth or button > PadTouchpad { return NILE; }
+        return Func("PadButtonSDL", pad, button);
+    })
+
+    publ func AxisRaw(var u32 id, var i32 axis -> i16 {
+        var any pad = Func("Live", id);
+        if not pad or axis is NILE or axis < PadLeftX or axis > PadRightTrigger { return NILE; }
+        return Func("PadAxisSDL", pad, axis);
+    })
+
+    // Sticks have one extra negative step. Triggers only use the positive half.
+    publ func Axis(var u32 id, var i32 axis -> f64 {
+        var i16 value = Func("AxisRaw", id, axis);
+        if value is NILE { return NILE; }
+        if value < 0 { return value / 32768.0; }
+        return value / 32767.0;
+    })
+})

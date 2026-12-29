@@ -1,0 +1,88 @@
+// Current compilation pass and source cursor.
+var int Pass;
+var int File;
+var string Source;
+var int Cursor;
+var int Offset;
+var int MainAt;
+var string Token;
+var string Kind;
+
+// Name resolution, type definitions and operator tables.
+var any Arity;
+var any Target;
+var any Classes;
+var any Fields;
+var any Names;
+var any Types;
+var string Owner;
+var any Precedence;
+var any Operators;
+var any Modules;
+var any Origins;
+var any Included;
+var any Permissions;
+var any Allowed;
+var any Body;
+var any Records;
+var any Arrays;
+var any Constants;
+var any ParamRefs;
+var any Returns;
+
+// Type and lifetime information for the current body.
+var int TempId;
+var string ReturnType;
+var string ExprType;
+var string ExpectedType;
+var any Loans;
+var int WriteTarget;
+var int ScopeDepth;
+var any ScopeLocals;
+var int LoopScope;
+var int WideLiteral;
+var int KnownInt;
+var int SnapshotLocals;
+
+// Variant identity analysis spans all bodies in pass 2.
+var int UsesVariants;
+var any VariantLinks;
+var any VariantGroups;
+var any VariantOwner;
+
+// Library and native code generation.
+var int Library;
+var int PublicClass;
+var any Exports;
+var int ExportCount;
+var any NativeExports;
+var int NativeCount;
+var string NativeReturn;
+// Pass 2 clears this on calls, shared state, or potentially allocating
+// expressions. Only standalone scalar native bodies may skip the trap.
+var int NativeLeaf;
+var any GlobalNames;
+var int GlobalCount;
+
+func InitCompiler( {
+    glob Arity;
+    glob Target;
+    glob Classes;
+    glob Fields;
+    glob MainAt;
+    glob Records;
+    glob Arrays;
+    glob Constants;
+    glob ParamRefs;
+    glob Returns;
+    Returns = Func("table");
+    Records = Func("table");
+    Arrays = Func("table");
+    Constants = Func("table");
+    ParamRefs = Func("table");
+    MainAt = 0;
+    Arity = Func("table");
+    Target = Func("table");
+    Classes = Func("table");
+    Fields = Func("table");
+})

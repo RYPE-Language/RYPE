@@ -1,0 +1,112 @@
+{
+  "Import a module": {
+    "prefix": "using",
+    "body": "using ${1:RYPE.Math}::${2|true,false|};$0"
+  },
+  "Program entry point": {
+    "prefix": "main",
+    "body": ["publ func main( {", "\tFunc(\"print\", \"${1:Hello from RYPE}\");", "\t$0", "})"]
+  },
+  "Public function": {
+    "prefix": "func",
+    "body": ["publ func ${1:Name}(${2:var int Value} {", "\t${0:return Value;}", "})"]
+  },
+  "Typed function": {
+    "prefix": "typed",
+    "body": ["func ${1:Double}(var ${2:int} ${3:value} -> $2 {", "\treturn ${0:value + value};", "})"]
+  },
+  "Import a C function": {
+    "prefix": "extern",
+    "body": "extern func ${1:Abs}(${2:var i32 value} -> ${3:i32}) from \"${4:c}\" as \"${5:abs}\";$0"
+  },
+  "Native function": {
+    "prefix": "native",
+    "body": ["publ native func ${1:Add}(${2:var i64 a, b} -> i64 {", "\t${0:return a + b;}", "})"]
+  },
+  "Public class": {
+    "prefix": "class",
+    "body": ["publ class ${1:Name}(${2:var u32 string Input;} {", "\t$0", "})"]
+  },
+  "Variable": {
+    "prefix": "var",
+    "body": "var ${1|int,string,any,bool,i8,i16,i32,i64,u8,u16,u32,u64,f32,f64|} ${2:Name};$0"
+  },
+  "Constant": {
+    "prefix": "const",
+    "body": "const ${1:u8} ${2:Mask} = ${3:0xFF};$0"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": ["struct ${1:Point}( {", "\tvar ${2:i32} ${3:x, y};", "\t$0", "})"]
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": ["enum ${1:Op}( {", "\t${2:Push(i32), Add, Halt}", "})$0"]
+  },
+  "Match enum": {
+    "prefix": "match",
+    "body": ["match ${1:op} {", "\t${2:Op}::${3:Push}(${4:value}) => { ${5:return value;} }", "\t_ => { ${0:return 0;} }", "}"]
+  },
+  "Return a result": {
+    "prefix": "result",
+    "body": ["func ${1:Parse}(var string text -> Result<int, string> {", "\tvar int value = Func(\"int\", text);", "\tif value is NILE { return Err(\"${2:invalid integer}\"); }", "\treturn Ok(value);", "})$0"]
+  },
+  "Match result": {
+    "prefix": "matchResult",
+    "body": ["match ${1:result} {", "\tOk(value) => { ${2:return value;} }", "\tErr(message) => { ${0:return message;} }", "}"]
+  },
+  "Scoped allocations": {
+    "prefix": "scope",
+    "body": ["scope {", "\t$0", "}"]
+  },
+  "Exit loop": { "prefix": "break", "body": "break;$0" },
+  "Next iteration": { "prefix": "continue", "body": "continue;$0" },
+  "Fixed array": {
+    "prefix": "array",
+    "body": "var [${1:u8}; ${2:8}] ${3:Bytes};$0"
+  },
+  "Shared reference": {
+    "prefix": "ref",
+    "body": "var &${1:int} ${2:Ref} = &${3:Value};$0"
+  },
+  "Mutable reference": {
+    "prefix": "mut",
+    "body": "var &mut ${1:int} ${2:Ref} = &mut ${3:Value};$0"
+  },
+  "Allocate a buffer": {
+    "prefix": "alloc",
+    "body": ["var any ${1:Buffer} = Func(\"alloc\", ${2:256});", "if $1 != NILE {", "\t$0", "\tFunc(\"free\", $1);", "}"]
+  },
+  "Read bytes from a file": {
+    "prefix": "readBytes",
+    "body": ["var any ${1:Buffer} = Func(\"readBytes\", ${2:Path});", "if $1 != NILE {", "\t$0", "\tFunc(\"free\", $1);", "}"]
+  },
+  "Write bytes to a file": {
+    "prefix": "writeBytes",
+    "body": "Func(\"writeBytes\", ${1:Path}, ${2:Buffer});$0"
+  },
+  "Call a function": {
+    "prefix": "call",
+    "body": "Func(\"${1:Name}\"${2:, Value})$0"
+  },
+  "Parse decimal digits": {
+    "prefix": "parseDigits",
+    "body": "Func(\"parseDigits\", ${1:Text}, ${2:0}, ${3:2})$0"
+  },
+  "Condition": {
+    "prefix": "if",
+    "body": ["if ${1:Value} is ${2:NILE} {", "\t$0", "}"]
+  },
+  "Loop": {
+    "prefix": "while",
+    "body": ["while ${1:condition} {", "\t$0", "}"]
+  },
+  "Read first character": {
+    "prefix": "char1",
+    "body": "get({char1 from ${1:Remaining}})$0"
+  },
+  "Skip first character": {
+    "prefix": "after",
+    "body": "${1:Remaining} = get({allchar from $1 after char1});$0"
+  }
+}

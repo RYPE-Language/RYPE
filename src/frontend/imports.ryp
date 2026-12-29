@@ -1,0 +1,208 @@
+using RYPE.core.state::true;
+using RYPE.frontend.lexer::true;
+
+// Keep short aliases separate so a nested file cannot hide a root file.
+func IndexFile(var int index {
+    var string full = Func("module", index);
+    var int i = 0;
+    var int first = 0;
+    var int last = 0;
+    while i < Func("len", full) {
+        if Func("byte", full, i) == 46 {
+            if first == 0 {
+                first = i;
+            }
+            last = i;
+        }
+        i = i + 1;
+    }
+    Func("IndexName", full, index);
+    if first != last {
+        Func("IndexName", Func("cat", ".", Func("slice", full, 0, first), Func("slice", full, last, i)), index);
+    }
+    return Func("local", index) and Func("slice", full, first, i) == ".main";
+})
+
+func IndexName(var string name, var int index {
+    glob Modules;
+    if Func("lookup", Modules, name) != NILE {
+        index = -1;
+    }
+    Func("put", Modules, name, index);
+})
+
+func Imports( {
+    glob File;
+    glob Modules;
+    glob Origins;
+    glob Included;
+    glob Permissions;
+    glob Body;
+    glob Source;
+    glob Cursor;
+    glob Offset;
+    glob Token;
+    glob Allowed;
+    glob Library;
+    var string entry;
+    var int count;
+    var int disabled = 0;
+    Modules = Func("table");
+    Origins = Func("table");
+    Included = Func("table");
+    Permissions = Func("table");
+    Body = Func("table");
+    File = 0;
+    while File < Func("files") {
+        if Func("IndexFile", File) and not Library {
+            entry = Func("str", File);
+        }
+        File = File + 1;
+    }
+    File = 0;
+    while File < Func("files") {
+        Source = Func("input", File);
+        Cursor = 0;
+        Allowed = Func("table");
+        count = 0;
+        Func("Next");
+        while Token == "using" {
+            if Func("ImportFile", count, entry) {
+                count = count + 1;
+            } else {
+                disabled = 1;
+            }
+        }
+        Func("put", Body, Func("str", File), Offset);
+        Func("put", Permissions, Func("str", File), Allowed);
+        File = File + 1;
+    }
+    // First set aside disabled subtrees, including cycles. Restore a shared
+    // module only when a live caller has an enabled path to it.
+    if disabled {
+        Func("WalkImports", 0, entry);
+    }
+    Func("WalkImports", 1, entry);
+})
+
+func ImportFile(var int count, var string entry {
+    glob Modules;
+    glob Allowed;
+    glob Included;
+    glob File;
+    glob Offset;
+    var string name;
+    var string id;
+    var int enabled;
+    var int index;
+    Func("Expect", "using");
+    var int at = Offset;
+    name = Func("Identifier");
+    Func("Expect", ".");
+    name = Func("cat", name, ".", Func("Identifier"));
+    while Func("Accept", ".") {
+        name = Func("cat", name, ".", Func("Identifier"));
+    }
+    Func("Expect", ":");
+    Func("Expect", ":");
+    enabled = Func("Accept", "true");
+    if not enabled {
+        Func("Expect", "false");
+    }
+    index = Func("lookup", Modules, name);
+    if index == NILE {
+        index = Func("lookup", Modules, Func("cat", ".", name));
+    }
+    if index == NILE or index == -1 {
+        Func("ErrorAt", at, Func("cat", "unknown or ambiguous import '", name, "'"));
+    }
+    if index == File {
+        Func("ErrorAt", at, "a file cannot import itself");
+    }
+    id = Func("str", index);
+    if Func("lookup", Allowed, id) != NILE {
+        Func("ErrorAt", at, Func("cat", "duplicate import '", name, "'"));
+    }
+    Func("put", Allowed, id, enabled);
+    // Number only enabled edges. Plain numeric keys hold access permissions.
+    if enabled {
+        Func("put", Allowed, Func("cat", "+", count), id);
+    } else if id != entry {
+        Func("put", Included, id, 0);
+    }
+    Func("Expect", ";");
+    return enabled;
+})
+
+// NILE means a standalone source, 0 omitted, 1 explicitly retained.
+// The work queue visits each file at most once per walk.
+func WalkImports(var int enable, var string entry {
+    glob Included;
+    glob Permissions;
+    var any queue = Func("table");
+    var int head = 0;
+    var int tail = 0;
+    var int i = 0;
+    var string id;
+    var any edges;
+    var any state;
+    while i < Func("files") {
+        id = Func("str", i);
+        if (Func("lookup", Included, id) != 0) == enable {
+            Func("put", queue, Func("str", tail), id);
+            tail = tail + 1;
+        }
+        i = i + 1;
+    }
+    while head < tail {
+        id = Func("lookup", queue, Func("str", head));
+        head = head + 1;
+        edges = Func("lookup", Permissions, id);
+        i = 0;
+        id = Func("lookup", edges, "+0");
+        while id != NILE {
+            state = Func("lookup", Included, id);
+            if state != enable and (enable or id != entry) {
+                Func("put", Included, id, enable);
+                if not enable or state == 0 {
+                    Func("put", queue, Func("str", tail), id);
+                    tail = tail + 1;
+                }
+            }
+            i = i + 1;
+            id = Func("lookup", edges, Func("cat", "+", i));
+        }
+    }
+})
+
+func Definition(var string symbol {
+    glob Origins;
+    glob File;
+    glob Included;
+    glob Library;
+    glob Pass;
+    if Pass == 1 {
+        Func("put", Origins, symbol, File);
+        if Func("lookup", Included, Func("str", File)) == 1 {
+            if Library {
+                Func("section", "r_api");
+            } else {
+                Func("section", "rf_main");
+            }
+            Func("depend", symbol);
+        }
+    }
+    Func("section", symbol);
+})
+
+func RequireImport(var string symbol, var int at {
+    glob File;
+    glob Allowed;
+    glob Origins;
+    var int from = Func("lookup", Origins, symbol);
+    if from != NILE and from != File {
+        if Func("lookup", Allowed, Func("str", from)) != 1 {
+            Func("ErrorAt", at, Func("cat", "missing import: using ", Func("module", from), "::true;"));
+        }
+    }
+})

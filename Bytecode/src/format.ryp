@@ -1,0 +1,84 @@
+// RYBC v1. Fixed-width instructions make every valid jump land on an opcode.
+func Mnemonic(var int op {
+    if op == 0 { return "halt"; }
+    if op == 1 { return "push"; }
+    if op == 2 { return "jmp"; }
+    if op == 3 { return "jz"; }
+    if op == 4 { return "dup"; }
+    if op == 5 { return "drop"; }
+    if op == 6 { return "swap"; }
+    if op == 7 { return "add"; }
+    if op == 8 { return "sub"; }
+    if op == 9 { return "mul"; }
+    if op == 10 { return "div"; }
+    if op == 11 { return "mod"; }
+    return NILE;
+})
+
+func WriteHeader(var any code, var int count {
+    var [u8; 6] magic = [0x52, 0x59, 0x42, 0x43, 1, 0];
+    var int i = 0;
+    while i < 6 {
+        code[i] = magic[i];
+        i = i + 1;
+    }
+    Func("free", magic);
+    code[6] = count & 0xff;
+    code[7] = count >> 8;
+})
+
+func Encode(var any code, var int index, op, value {
+    var int p = 8 + index * 5;
+    code[p] = op;
+    code[p + 1] = value & 0xff;
+    code[p + 2] = (value >> 8) & 0xff;
+    code[p + 3] = (value >> 16) & 0xff;
+    code[p + 4] = (value >> 24) & 0xff;
+})
+
+func Operand(var any code, var int p {
+    var int low = code[p + 1] | (code[p + 2] << 8);
+    var int high = code[p + 3] | (code[p + 4] << 8);
+    var int value = low | (high << 16);
+    if value >= 2147483648 { return value - 4294967296; }
+    return value;
+})
+
+// Check the entire file, including instructions behind an unconditional jump.
+func Validate(var any code {
+    var int size = Func("len", code);
+    if size < 8 { return "error: truncated header"; }
+    if code[0] != 0x52 or code[1] != 0x59 or code[2] != 0x42 or code[3] != 0x43 {
+        return "error: expected RYBC";
+    }
+    if code[4] != 1 or code[5] != 0 { return "error: unsupported version or flags"; }
+    var int count = code[6] | (code[7] << 8);
+    if count == 0 or size != 8 + count * 5 { return "error: invalid instruction count or file size"; }
+    var int i = 0;
+    while i < count {
+        var int p = 8 + i * 5;
+        var int op = code[p];
+        var int value = Func("Operand", code, p);
+        if op > 11 { return Func("cat", "error: unknown opcode at ", i); }
+        if op == 2 or op == 3 {
+            if value < 0 or value >= count { return Func("cat", "error: invalid jump at ", i); }
+        } else if op != 1 and value != 0 {
+            return Func("cat", "error: unexpected operand at ", i);
+        }
+        i = i + 1;
+    }
+    return NILE;
+})
+
+func Dump(var any code {
+    var int p = 8;
+    while p < Func("len", code) {
+        var int op = code[p];
+        var string line = Func("Mnemonic", op);
+        if op >= 1 and op <= 3 {
+            line = Func("cat", line, " ", Func("Operand", code, p));
+        }
+        Func("print", line);
+        p = p + 5;
+    }
+})

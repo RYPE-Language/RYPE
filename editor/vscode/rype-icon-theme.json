@@ -1,0 +1,8 @@
+{
+  "iconDefinitions": {
+    "rype": { "iconPath": "./RYPE.png" }
+  },
+  "fileExtensions": { "ryp": "rype", "ryb": "rype" },
+  "fileNames": { "RYPE.toml": "rype" },
+  "showLanguageModeIcons": true
+}

@@ -1,0 +1,103 @@
+// A NILE result hands the operation back to the native implementation.
+// The VM supplies canonical decimal strings.
+publ native func Remainder(var string digits, var int divisor -> i64 {
+    if not (divisor >= -4294967295 and divisor <= 4294967295 and divisor != 0) { return NILE; }
+    if divisor < 0 { divisor = -divisor; }
+    var int size = Func("len", digits);
+    var int i = Func("byte", digits, 0) == 45;
+    if not (size > i) { return NILE; }
+    var int sign = 1 - i * 2;
+
+    // Parse a leading group of 1..16 digits, leaving full 16-byte groups.
+    var int base16 = 10000000000000000 % divisor;
+    var int width = ((size - i - 1) & 15) + 1;
+    var int rem = Func("parseDigits", digits, i, width) % divisor;
+    i = i + width;
+    if rem is NILE { return NILE; }
+    if i == size { return rem * sign; }
+
+    // Subtracting the divisor keeps the same residue with a smaller multiplier.
+    var int half = divisor / 2;
+    if base16 > half { base16 = base16 - divisor; }
+
+    // Up to five groups, skip computing the 24- and 32-digit multipliers.
+    // With |base16| <= divisor/2 this path needs d*d/2 + 10^16 <= INT64_MAX.
+    if size - i <= 80 and divisor <= 4290000000 {
+        while i < size {
+            var int chunk = Func("parseDigits", digits, i, 16);
+            if chunk is NILE { return NILE; }
+            rem = (rem * base16 + chunk) % divisor;
+            if rem is NILE { return NILE; }
+            i = i + 16;
+        }
+        if rem < 0 { rem = rem + divisor; }
+        return rem * sign;
+    }
+
+    // The wide path also centers the remainder, covering every u32 divisor.
+    if (size - i) % 32 != 0 {
+        if rem > half { rem = rem - divisor; }
+        rem = (rem * base16 + Func("parseDigits", digits, i, 16)) % divisor;
+        if rem is NILE { return NILE; }
+        i = i + 16;
+    }
+    // Each step adds two eight-digit products and one 16-digit value.
+    // Their combined magnitude is below 2^60, leaving room for the product.
+    var int base24 = (base16 * 100000000) % divisor;
+    var int base32 = (base16 * base16) % divisor;
+    if base32 > half { base32 = base32 - divisor; }
+    while i < size {
+        var int first = Func("parseDigits", digits, i, 16);
+        var int last = Func("parseDigits", digits, i + 16, 16);
+        if first is NILE or last is NILE { return NILE; }
+        var int chunk = (first / 100000000) * base24 + (first % 100000000) * base16 + last;
+        if rem > half { rem = rem - divisor; }
+        else if rem < -half { rem = rem + divisor; }
+        rem = (rem * base32 + chunk) % divisor;
+        if rem is NILE { return NILE; }
+        i = i + 32;
+    }
+    if rem < 0 { rem = rem + divisor; }
+    return rem * sign;
+})
+
+// ISO dates with seconds in UTC. The host handles other formats and zones.
+publ native func UtcSeconds(var string date, time -> i64 {
+    if Func("len", date) != 10 or Func("len", time) != 8 { return NILE; }
+    if Func("byte", date, 4) != 45 or Func("byte", date, 7) != 45 { return NILE; }
+    if Func("byte", time, 2) != 58 or Func("byte", time, 5) != 58 { return NILE; }
+
+    var int year = Func("parseDigits", date, 0, 4);
+    if not (year >= 1) { return NILE; }
+    var int month = Func("parseDigits", date, 5, 2);
+    if not (month >= 1 and month <= 12) { return NILE; }
+    var int day = Func("parseDigits", date, 8, 2);
+    if not (day >= 1) { return NILE; }
+    var int hour = Func("parseDigits", time, 0, 2);
+    if not (hour < 24) { return NILE; }
+    var int minute = Func("parseDigits", time, 3, 2);
+    if not (minute < 60) { return NILE; }
+    var int second = Func("parseDigits", time, 6, 2);
+    if not (second < 60) { return NILE; }
+
+    var int limit = 31;
+    if month == 2 {
+        limit = 28;
+        if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) { limit = 29; }
+    } else if month == 4 or month == 6 or month == 9 or month == 11 {
+        limit = 30;
+    }
+    if day > limit { return NILE; }
+
+    // Count March-based Gregorian years from the Unix epoch.
+    if month <= 2 {
+        year = year - 1;
+        month = month + 12;
+    }
+    var int century = year / 100;
+    var int days = (year * 1461) / 4 - century + century / 4;
+    // For March through February (3..14), this gives the exact month offset
+    // floor((153 * (month - 3) + 2) / 5) using a power-of-two divisor.
+    days = days + (979 * month - 2919) / 32 + day - 719469;
+    return days * 86400 + (hour * 3600 + minute * 60 + second);
+})

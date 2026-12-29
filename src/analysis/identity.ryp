@@ -1,0 +1,109 @@
+using RYPE.core.state::true;
+using RYPE.frontend.types::true;
+
+func MayBeVariant(var string ty {
+    glob Records;
+    return ty == "any" or Func("lookup", Func("lookup", Records, ty), "#enum");
+})
+
+// References and containers may carry variants indirectly. For an untyped
+// function, check each return expression instead of the missing return type.
+func CanCarryVariant(var string ty {
+    if ty == NILE or ty == "NILE" { return 0; }
+    return ty == "any" or not Func("ReservedType", ty);
+})
+
+// Comparisons observe record identity. Group functions that might exchange
+// variants through calls or shared storage, independent of declaration order.
+func VariantNode(var string key {
+    glob VariantGroups;
+    var any node = Func("lookup", VariantGroups, key);
+    if node == NILE {
+        node = Func("table");
+        Func("put", node, "size", 1);
+        Func("put", VariantGroups, key, node);
+    }
+    return node;
+})
+
+func VariantRoot(var any node {
+    while Func("lookup", node, "parent") != NILE {
+        node = Func("lookup", node, "parent");
+    }
+    return node;
+})
+
+// The caller may precede the callee, including in mutually recursive code.
+// Defer each edge until we know which signatures or returns carry variants.
+func VariantCall(var string key {
+    glob VariantLinks;
+    glob VariantOwner;
+    var any edge = Func("table");
+    Func("put", edge, "caller", VariantOwner);
+    Func("put", edge, "callee", Func("VariantNode", key));
+    Func("put", edge, "next", VariantLinks);
+    VariantLinks = edge;
+})
+
+func LinkVariants(var any left, right {
+    var any a = Func("VariantRoot", left);
+    var any b = Func("VariantRoot", right);
+    if a == b { return; }
+    if Func("lookup", a, "size") < Func("lookup", b, "size") {
+        var any swap = a;
+        a = b;
+        b = swap;
+    }
+    Func("put", b, "parent", a);
+    Func("put", a, "size", Func("lookup", a, "size") + Func("lookup", b, "size"));
+    if Func("lookup", b, "boxed") { Func("put", a, "boxed", 1); }
+})
+
+// Use one constant per constructor-owning function or class. Resolve it only
+// after all bodies have been seen, including callers of earlier functions.
+func VariantSite( {
+    glob VariantOwner;
+    glob VariantGroups;
+    var int id = Func("lookup", VariantOwner, "site");
+    if id == NILE {
+        id = Func("lookup", VariantGroups, "count");
+        Func("put", VariantOwner, "site", id);
+        Func("put", VariantGroups, Func("str", id), VariantOwner);
+        Func("put", VariantGroups, "count", id + 1);
+    }
+    return id;
+})
+
+func VariantPolicy( {
+    glob Pass;
+    glob VariantGroups;
+    glob VariantLinks;
+    var string ctor = "R_INLINE V r_make_variant(size_t site,size_t type,size_t arm,V payload)";
+    if Pass == 1 {
+        VariantGroups = Func("table");
+        Func("put", VariantGroups, "count", 0);
+        Func("emit", Func("cat", ctor, ";\n"));
+        return;
+    }
+    while VariantLinks != NILE {
+        var any callee = Func("lookup", VariantLinks, "callee");
+        if Func("lookup", callee, "transfers") {
+            Func("LinkVariants", Func("lookup", VariantLinks, "caller"), callee);
+        }
+        VariantLinks = Func("lookup", VariantLinks, "next");
+    }
+    Func("emit", Func("cat", ctor, "{\n"));
+    var int i = 0;
+    var int boxed = 0;
+    while i < Func("lookup", VariantGroups, "count") {
+        var any node = Func("lookup", VariantGroups, Func("str", i));
+        if Func("lookup", Func("VariantRoot", node), "boxed") {
+            if not boxed { Func("emit", "switch(site){\n"); }
+            Func("emit", Func("cat", "case ", i, ":\n"));
+            boxed = 1;
+        }
+        i = i + 1;
+    }
+    if boxed { Func("emit", "return r_box_variant(type,arm,payload);\n}\n"); }
+    Func("emit", "return r_pack_variant(type,arm,payload);\n}\n");
+})

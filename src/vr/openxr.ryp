@@ -1,0 +1,97 @@
+// Read one borrowed frame produced by rype_openxr.h. These functions do not
+// retain the view or allocate a new pose object for each component.
+const int XrHead = 0;
+const int XrLeft = 1;
+const int XrRight = 2;
+const int XrX = 0;
+const int XrY = 1;
+const int XrZ = 2;
+const int XrW = 3;
+
+func XrWord(var any frame, var int p -> int {
+    return frame[p] | (frame[p + 1] << 8) | (frame[p + 2] << 16) | (frame[p + 3] << 24);
+})
+
+publ func XrTimeNs(var any frame -> i64 {
+    if Func("len", frame) != 112 or frame[0] != 82 or frame[1] != 88 or frame[2] != 82 or frame[3] != 1 {
+        return NILE;
+    }
+    if frame[4] > 1 or frame[15] >= 128 { return NILE; }
+    var int time = Func("XrWord", frame, 8) | (Func("XrWord", frame, 12) << 32);
+    if time <= 0 { return NILE; }
+    return time;
+})
+
+publ func XrValid(var any frame -> bool {
+    return not (Func("XrTimeNs", frame) is NILE);
+})
+
+publ func XrFocused(var any frame -> bool {
+    if not Func("XrValid", frame) { return NILE; }
+    return frame[4] == 1;
+})
+
+func XrOffset(var any frame, var int device -> int {
+    if device is NILE or device < XrHead or device > XrRight or not Func("XrValid", frame) { return NILE; }
+    return 16 + 32 * device;
+})
+
+func XrScaled(var any frame, var int p -> f64 {
+    var int n = Func("XrWord", frame, p);
+    if n >= 2147483648 { n = n - 4294967296; }
+    return n / 1000000.0;
+})
+
+// Valid poses may be estimated. Test the tracked flags separately when needed.
+publ func XrPosition(var any frame, var int device, axis -> f64 {
+    if axis is NILE or axis < XrX or axis > XrZ { return NILE; }
+    var int p = Func("XrOffset", frame, device);
+    if p is NILE or (frame[p] & 1) == 0 { return NILE; }
+    return Func("XrScaled", frame, p + 4 + 4 * axis);
+})
+
+publ func XrOrientation(var any frame, var int device, axis -> f64 {
+    if axis is NILE or axis < XrX or axis > XrW { return NILE; }
+    var int p = Func("XrOffset", frame, device);
+    if p is NILE or (frame[p] & 2) == 0 { return NILE; }
+    return Func("XrScaled", frame, p + 16 + 4 * axis);
+})
+
+publ func XrPositionTracked(var any frame, var int device -> bool {
+    var int p = Func("XrOffset", frame, device);
+    if p is NILE { return NILE; }
+    return (frame[p] & 5) == 5;
+})
+
+publ func XrOrientationTracked(var any frame, var int device -> bool {
+    var int p = Func("XrOffset", frame, device);
+    if p is NILE { return NILE; }
+    return (frame[p] & 10) == 10;
+})
+
+publ func XrTracked(var any frame, var int device -> bool {
+    var int p = Func("XrOffset", frame, device);
+    if p is NILE { return NILE; }
+    return (frame[p] & 15) == 15;
+})
+
+// Inactive input is NILE. A released button or zero trigger is a valid reading.
+publ func XrSelect(var any frame, var int device -> bool {
+    var int p = Func("XrOffset", frame, device);
+    if p is NILE or device == XrHead or (frame[p] & 16) == 0 { return NILE; }
+    return (frame[p] & 32) != 0;
+})
+
+publ func XrSelectChanged(var any frame, var int device -> bool {
+    var int p = Func("XrOffset", frame, device);
+    if p is NILE or device == XrHead or (frame[p] & 16) == 0 { return NILE; }
+    return (frame[p] & 128) != 0;
+})
+
+publ func XrTrigger(var any frame, var int device -> f64 {
+    var int p = Func("XrOffset", frame, device);
+    if p is NILE or device == XrHead or (frame[p] & 64) == 0 { return NILE; }
+    var int level = frame[p + 2] | (frame[p + 3] << 8);
+    if level > 32768 { return NILE; }
+    return level / 32768.0;
+})

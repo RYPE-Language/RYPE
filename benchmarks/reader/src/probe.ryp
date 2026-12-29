@@ -1,0 +1,165 @@
+// Decode a subset of ZSBC, independent of the full loader.
+// Count NOT instructions and sum signed PUSH_STATUS operands.
+enum Op( { Push(int), Invert })
+
+func Word(var any bytes, var int p -> Result<int, int> {
+    if p + 5 > Func("len", bytes) { return Err(-1); }
+    var int lo = bytes[p + 1] | (bytes[p + 2] << 8);
+    var int hi = bytes[p + 3] | (bytes[p + 4] << 8);
+    var int value = lo | (hi << 16);
+    if value >= 2147483648 { return Ok(value - 4294967296); }
+    return Ok(value);
+})
+
+func ReadOp(var any bytes, var int p -> Result<Op, int> {
+    if bytes[p] == 15 {
+        var int x = Func("Word", bytes, p)?;
+        return Ok(Op::Push(x));
+    }
+    if bytes[p] == 38 { return Ok(Op::Invert); }
+    return Err(-2);
+})
+
+publ native func Checked(var buffer bytes -> i64 {
+    var int p = 0;
+    var int total = 0;
+    while p < Func("len", bytes) {
+        scope {
+            var Result<Op, int> r = Func("ReadOp", bytes, p);
+            match r {
+                Ok(op) => {
+                    match op {
+                        Op::Push(n) => { total = total + n; p = p + 5; }
+                        Op::Invert => { total = total + 1; p = p + 1; }
+                    }
+                }
+                Err(code) => { return code; }
+            }
+        }
+    }
+    return total;
+})
+
+publ native func Flat(var buffer bytes -> i64 {
+    var int p = 0;
+    var int total = 0;
+    while p < Func("len", bytes) {
+        if bytes[p] == 15 {
+            if p + 5 > Func("len", bytes) { return -1; }
+            var int lo = bytes[p + 1] | (bytes[p + 2] << 8);
+            var int hi = bytes[p + 3] | (bytes[p + 4] << 8);
+            var int value = lo | (hi << 16);
+            if value >= 2147483648 { value = value - 4294967296; }
+            total = total + value;
+            p = p + 5;
+        } else if bytes[p] == 38 {
+            total = total + 1;
+            p = p + 1;
+        } else { return -2; }
+    }
+    return total;
+})
+
+func ManualOp(var any bytes, var int p -> Result<Op, int> {
+    if bytes[p] == 15 {
+        var Result<int, int> decoded = Func("Word", bytes, p);
+        var int x = 0;
+        match decoded {
+            Ok(n) => { x = n; }
+            Err(code) => { return Err(code); }
+        }
+        return Ok(Op::Push(x));
+    }
+    if bytes[p] == 38 { return Ok(Op::Invert); }
+    return Err(-2);
+})
+
+publ native func Manual(var buffer bytes -> i64 {
+    var int p = 0;
+    var int total = 0;
+    while p < Func("len", bytes) {
+        scope {
+            var Result<Op, int> r = Func("ManualOp", bytes, p);
+            match r {
+                Ok(op) => {
+                    match op {
+                        Op::Push(n) => { total = total + n; p = p + 5; }
+                        Op::Invert => { total = total + 1; p = p + 1; }
+                    }
+                }
+                Err(code) => { return code; }
+            }
+        }
+    }
+    return total;
+})
+
+
+publ native func View(var string bytes -> i64 {
+    var int p = 0;
+    var int total = 0;
+    while p < Func("len", bytes) {
+        if Func("byte", bytes, p) == 15 {
+            if p + 5 > Func("len", bytes) { return -1; }
+            var int lo = Func("byte", bytes, p + 1) | (Func("byte", bytes, p + 2) << 8);
+            var int hi = Func("byte", bytes, p + 3) | (Func("byte", bytes, p + 4) << 8);
+            var int value = lo | (hi << 16);
+            if value >= 2147483648 { value = value - 4294967296; }
+            total = total + value;
+            p = p + 5;
+        } else if Func("byte", bytes, p) == 38 {
+            total = total + 1;
+            p = p + 1;
+        } else { return -2; }
+    }
+    return total;
+})
+
+
+publ native func Batch(var buffer bytes -> i64 {
+    var int p = 0;
+    var int total = 0;
+    while p < Func("len", bytes) {
+
+        var Result<Op, int> r = Func("ReadOp", bytes, p);
+        match r {
+            Ok(op) => {
+                match op {
+                    Op::Push(n) => { total = total + n; p = p + 5; }
+                    Op::Invert => { total = total + 1; p = p + 1; }
+                }
+            }
+            Err(code) => { return code; }
+        }
+    }
+    return total;
+})
+
+
+func ReadBlock(var any bytes -> Result<int, int> {
+    var int p = 0;
+    var int total = 0;
+    while p < Func("len", bytes) {
+        if bytes[p] == 15 {
+            if p + 5 > Func("len", bytes) { return Err(-1); }
+            var int lo = bytes[p + 1] | (bytes[p + 2] << 8);
+            var int hi = bytes[p + 3] | (bytes[p + 4] << 8);
+            var int value = lo | (hi << 16);
+            if value >= 2147483648 { value = value - 4294967296; }
+            total = total + value;
+            p = p + 5;
+        } else if bytes[p] == 38 {
+            total = total + 1;
+            p = p + 1;
+        } else { return Err(-2); }
+    }
+    return Ok(total);
+})
+
+publ native func Block(var buffer bytes -> i64 {
+    var Result<int, int> decoded = Func("ReadBlock", bytes);
+    match decoded {
+        Ok(total) => { return total; }
+        Err(code) => { return code; }
+    }
+})

@@ -1,0 +1,4 @@
+[RYPE]
+Project = "Bytecode"
+Version = "0.1.0"
+Description = "A small assembler and checked stack machine written in RYPE."

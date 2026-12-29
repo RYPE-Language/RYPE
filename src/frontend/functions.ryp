@@ -1,0 +1,258 @@
+using RYPE.analysis.bindings::true;
+using RYPE.analysis.identity::true;
+using RYPE.analysis.loans::true;
+using RYPE.backend.library::true;
+using RYPE.backend.native::true;
+using RYPE.backend.values::true;
+using RYPE.core.state::true;
+using RYPE.frontend.declarations::true;
+using RYPE.frontend.foreign::true;
+using RYPE.frontend.imports::true;
+using RYPE.frontend.lexer::true;
+using RYPE.frontend.statements::true;
+using RYPE.frontend.types::true;
+
+func Function(var int visible, direct {
+    glob VariantGroups;
+    glob VariantOwner;
+    glob ReturnType;
+    glob Returns;
+    glob LoopScope;
+    glob ScopeDepth;
+    glob ScopeLocals;
+    glob Loans;
+    glob NativeLeaf;
+    glob NativeExports;
+    glob NativeReturn;
+    glob File;
+    glob ParamRefs;
+    glob SnapshotLocals;
+    glob Offset;
+    glob TempId;
+    glob Names;
+    glob Types;
+    glob Token;
+    glob Owner;
+    glob Pass;
+    glob Library;
+    var string name;
+    var string symbol;
+    var string key;
+    var string params;
+    var string init;
+    var string param;
+    var string ty;
+    var string header;
+    var int count;
+    var any refs;
+    var any signature;
+    var int transfers = 0;
+    NativeReturn = NILE;
+    ReturnType = NILE;
+    Loans = NILE;
+    LoopScope = -1;
+    ScopeDepth = 0;
+    ScopeLocals = NILE;
+    NativeLeaf = direct and Library and Pass == 2;
+    var string forwarded = "";
+    if direct and Pass == 1 {
+        signature = Func("table");
+    }
+    if Pass == 2 {
+        Names = Func("table");
+        Types = Func("table");
+    }
+    TempId = 0;
+    var int at = Offset;
+    name = Func("Identifier");
+    key = name;
+    symbol = Func("cat", "rf_", name);
+    count = 0;
+    params = "";
+    init = "";
+    Func("Expect", "(");
+    while Token != "{" and Token != "->" {
+        if Func("Accept", "var") {
+            if direct {
+                ty = Func("NativeType", 0);
+            } else {
+                ty = Func("TypeName");
+            }
+        } else {
+            if count == 0 {
+                Func("Error", "expected var in function parameters");
+            }
+        }
+        var int paramAt = Offset;
+        param = Func("Identifier");
+        if VariantGroups != NILE and Func("CanCarryVariant", ty) { transfers = 1; }
+        if Pass == 1 and Func("slice", ty, 0, 7) == "Result<" {
+            if refs == NILE { refs = Func("table"); }
+            Func("put", refs, Func("cat", ":", count), ty);
+        }
+        if direct and Pass == 1 {
+            Func("put", signature, Func("str", count), ty);
+            if ty == "buffer" {
+                if refs == NILE { refs = Func("table"); }
+                Func("put", refs, Func("cat", "!", count), 1);
+            }
+            if ty == "ptr" or ty == "buffer" {
+                Func("put", signature, "binary", 1);
+            }
+        }
+        if Pass == 2 {
+            Func("Bind", param, Func("cat", "v_", param), ty, paramAt);
+            if direct {
+                if count > 0 { forwarded = Func("cat", forwarded, ","); }
+                forwarded = Func("cat", forwarded, "in_", param);
+            }
+        }
+        if count > 0 {
+            params = Func("cat", params, ",");
+        }
+        if Func("IsRef", ty) {
+            if Owner != "" or (Library and visible) {
+                Func("ErrorAt", paramAt, "reference parameters require an internal free function");
+            }
+            if Pass == 1 {
+                if refs == NILE {
+                    refs = Func("table");
+                }
+                Func("put", refs, Func("str", count), ty);
+            }
+            params = Func("cat", params, "V *v_", param);
+        } else if ty == "any" {
+            params = Func("cat", params, "V v_", param);
+        } else {
+            // On Windows x64 the ABI passes V indirectly. Keep the checked
+            // value local so calls cannot invalidate its type through aliases.
+            params = Func("cat", params, "V in_", param);
+            if Pass == 2 {
+                init = Func("cat", init, "V v_", param, "=", Func("Cast", ty, Func("cat", "in_", param)), ";\n");
+            }
+        }
+        count = count + 1;
+        if not Func("Accept", ",") {
+            if Token != "{" and Token != "->" {
+                Func("Error", "expected ',' or '{' after parameter");
+            }
+        }
+    }
+    if direct {
+        Func("Expect", "->");
+        NativeReturn = Func("NativeType", 1);
+    } else if Func("Accept", "->") {
+        if Func("Accept", "void") {
+            ReturnType = "void";
+        } else {
+            ReturnType = Func("TypeName");
+            if Func("IsRef", ReturnType) {
+                Func("ErrorAt", at, "references cannot be returned");
+            }
+        }
+    }
+    if Owner != "" {
+        symbol = Func("cat", "rm_", Func("len", Owner), "_", Owner, "_", name);
+        key = Func("cat", "@", Owner, ".", name);
+        if count > 0 {
+            params = Func("cat", ",", params);
+        }
+        params = Func("cat", "struct rs_", Owner, " *self", params);
+    }
+    if params == "" {
+        params = "void";
+    }
+    header = Func("cat", "static V ", symbol, "(", params, ")");
+    if not visible and Func("slice", ReturnType, 0, 7) == "Result<" {
+        header = Func("cat", "R_RESULT_FN V ", symbol, "(", params, ")");
+    }
+    Func("Definition", symbol);
+    if Pass == 1 {
+        Func("Register", key, count, symbol, at);
+        if refs != NILE { Func("put", ParamRefs, symbol, refs); }
+        if ReturnType != NILE {
+            Func("put", Returns, symbol, ReturnType);
+        }
+        if Owner != "" {
+            Func("depend", Func("cat", "rs_", Owner));
+        }
+        Func("emit", Func("cat", header, ";\n"));
+        if Library and visible and Owner == "" {
+            if direct and Func("local", File) {
+                Func("RegisterNative", signature, name, count, NativeReturn);
+            }
+            if not direct or (NativeReturn != "ptr" and Func("lookup", signature, "binary") == NILE) {
+                Func("Expose", name, symbol, count);
+            }
+        }
+        if Owner != "" and visible {
+            Func("Wrapper", name, symbol, count, at);
+        }
+        if Func("SkipBlock") {
+            Func("put", ParamRefs, Func("cat", "#", symbol), 1);
+        }
+    } else {
+        if VariantGroups != NILE {
+            if Owner != "" {
+                // Sibling calls share self. Qualified calls go through the
+                // wrapper, which can receive variants in constructor fields.
+                VariantOwner = Func("VariantNode", Func("cat", "rs_", Owner));
+                if visible {
+                    var any wrapper = Func("VariantNode", Func("WrapperName", name));
+                    Func("put", wrapper, "transfers", 1);
+                    Func("LinkVariants", VariantOwner, wrapper);
+                }
+            } else {
+                VariantOwner = Func("VariantNode", symbol);
+                if transfers or Func("CanCarryVariant", ReturnType) {
+                    Func("put", VariantOwner, "transfers", 1);
+                }
+            }
+        }
+        SnapshotLocals = Func("lookup", ParamRefs, Func("cat", "#", symbol));
+        if direct {
+            // Nested RYPE calls always count the frame, even for a leaf.
+            Func("emit", Func("cat", "R_INLINE V rb_", name, "(", params, "){\n", init));
+            Func("Block", 0);
+            Func("emit", Func("cat", "return r_void();\n}\n", header,
+                "{\nr_enter();\nreturn r_leave(rb_", name, "(", forwarded, "));\n}\n"));
+            if NativeLeaf { Func("put", NativeExports, symbol, 1); }
+        } else {
+            Func("emit", Func("cat", header, "{\nr_enter();\n", init));
+            var int complete = Func("Block", 0);
+            if ReturnType != NILE and ReturnType != "void" and not complete {
+                Func("ErrorAt", at, Func("cat", "not every path returns ", ReturnType));
+            }
+            Func("emit", "return r_leave(r_void());\n}\n");
+        }
+    }
+    Func("Expect", ")");
+})
+
+func SkipBlock( {
+    glob UsesVariants;
+    glob Token;
+    glob Kind;
+    var int depth;
+    var int borrows = 0;
+    Func("Expect", "{");
+    depth = 1;
+    while depth > 0 {
+        if Kind == "end" {
+            Func("Error", "missing '}' at end of function");
+        }
+        if Token == "{" {
+            depth = depth + 1;
+        }
+        if Token == "mut" {
+            borrows = 1;
+        }
+        // A Result type can first occur in a local declaration.
+        if Token == "Result" { UsesVariants = 1; }
+        if Token == "}" {
+            depth = depth - 1;
+        }
+        Func("Next");
+    }
+    return borrows;
+})

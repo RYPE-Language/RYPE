@@ -1,0 +1,69 @@
+using RYPE.core.state::true;
+using RYPE.frontend.types::true;
+
+// Sequence calls and reads of shared state explicitly. The target C compiler
+// can discard unused temporaries without choosing the order of RYPE effects.
+func Temp(var string code {
+    glob TempId;
+    var string name;
+    name = Func("cat", "t", TempId);
+    TempId = TempId + 1;
+    Func("emit", Func("cat", "V ", name, "=", code, ";\n"));
+    return name;
+})
+
+func Truth(var string value {
+    glob KnownInt;
+    if KnownInt { return Func("cat", "r_si_truth(", value, ")"); }
+    return Func("cat", "r_truth(", value, ")");
+})
+
+func Cast(var string ty, code {
+    glob Arrays;
+    glob Records;
+    if ty == "any" {
+        return code;
+    }
+    if Func("byte", ty, 0) == 91 {
+        return Func("cat", "r_array_check(", code, ",", Func("lookup", Func("lookup", Arrays, ty), "args"), ")");
+    }
+    var any record = Func("lookup", Records, ty);
+    if record != NILE {
+        if Func("lookup", record, "#enum") {
+            return Func("cat", "r_variant_check(", code, ",", Func("lookup", record, "#id"), ")");
+        }
+        return Func("cat", "r_record_copy(", code, ",", Func("lookup", record, "#id"), ")");
+    }
+    return Func("cat", "r_", ty, "(", code, ")");
+})
+
+// Only writes crossing an explicit scope boundary need to retain storage.
+// A global, class field or caller-owned reference may outlive this function.
+func StoredValue(var string dst, ty, code {
+    glob ScopeLocals;
+    glob ScopeDepth;
+    if Func("IntegerType", ty) or ty is type(string, "bool", "f32", "f64", "ptr") {
+        return code;
+    }
+    if Func("slice", dst, 0, 2) != "v_" {
+        return Func("cat", "r_scope_keep(", code, ")");
+    }
+    if ScopeDepth > 0 {
+        var int depth = Func("lookup", ScopeLocals, dst);
+        if depth == NILE { depth = 0; }
+        if depth < ScopeDepth {
+            return Func("cat", "r_scope_keep_n(", code, ",", ScopeDepth - depth, ")");
+        }
+    }
+    return code;
+})
+
+func EmitReturn(var string code {
+    glob ScopeDepth;
+    glob NativeReturn;
+    if ScopeDepth > 0 {
+        code = Func("cat", "r_scope_return(", code, ",", ScopeDepth, ")");
+    }
+    if NativeReturn == NILE { code = Func("cat", "r_leave(", code, ")"); }
+    Func("emit", Func("cat", "return ", code, ";\n"));
+})

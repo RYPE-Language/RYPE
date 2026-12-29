@@ -1,0 +1,6 @@
+[RYPE]
+Project = "RYPE Examples"
+Namespace = "RYPE"
+Version = "0.0.0.0"
+Description = "RYPE examples"
+RYPE = "0.0.0.0"

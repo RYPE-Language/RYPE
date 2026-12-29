@@ -1,0 +1,4 @@
+[RYPE]
+Project = "Types"
+Version = "0.1.0"
+Description = "Calibrate sensor readings and compute their mean."

@@ -1,0 +1,6 @@
+using RYPE.Math::true;
+
+// Pass one quoted equation to a fresh Math instance.
+publ func main( {
+    return Func("Math.ProcessEquation", Func("arg", 0));
+})
